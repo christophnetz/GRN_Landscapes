@@ -222,13 +222,13 @@ mat_to_ellipse <- function(M, centre, level = 0.95) {
 
 ### Parameters
 pop_size = 10000
-G <- 10000 # 12000
+G <- 2000 # 12000
 mut_rate <- 0.05 #0.008
 mut_dist <- 0.05  #0.04
 
 replicates <- 1
 nr_motives <- 2
-interval <- 200
+interval <- 10
 samples_per_run <- G / interval
 length_df1 <- G * replicates * nr_motives
 length_df2 <- samples_per_run * replicates * nr_motives
@@ -282,25 +282,25 @@ for (m in c(1, 5)) {
   for (rep in 1:replicates) {
     print(rep)
     
-    genotype <- rep(motifsPtoG[[m]](1.12, 6.4), each = 2) / 2
+    genotype <- rep(motifsPtoG[[m]](1, 4), each = 2) / 2
     
     pop <- matrix(rep(genotype, pop_size),
                   nrow = pop_size,
                   byrow = TRUE)
-    phenotypes <- replicate(pop_size, c(1.12, 6.4), simplify = FALSE)
+    phenotypes <- replicate(pop_size, c(1, 4), simplify = FALSE)
     fitness <-   rep(fitness_fun(((
       gen_perlin(
-        x = 1.12 - 1.0,
-        y = 6.4 + 2.0,
+        x = 1 - 0,
+        y = 4 + 1,
         frequency = 0.05,
-        seed = 76
+        seed = 44
       ) + 1
     ) / 2)^2, ((
       gen_perlin(
-        x = 1.12 - 2.5,
-        y = 6.4 + 1,
+        x = 1 - -1,
+        y = 4 + 0,
         frequency = 0.05,
-        seed = 76
+        seed = 44
       ) + 1
     ) / 2)^2), pop_size)
     
@@ -342,10 +342,10 @@ for (m in c(1, 5)) {
       y1 <- P[, 2]
       
       a <- ((gen_perlin(
-        x1 - 1.0, y1 + 2.0, frequency = 0.05, seed = 76
+        x1 - 0, y1 + 1, frequency = 0.05, seed = 44
       ) + 1) / 2)^2
       b <- ((gen_perlin(
-        x1 - 2.5, y1 + 1, frequency = 0.05, seed = 76
+        x1 -1, y1 - 0, frequency = 0.05, seed = 44
       ) + 1) / 2)^2
       fitness <- fitness_fun(a, b)
       
@@ -359,6 +359,8 @@ for (m in c(1, 5)) {
         mean(output_data$x1),
         mean(output_data$x2)
       )
+      
+      # random mating, no mutation sequence to calculate G
       if (g %% interval == 0) {
         #sample parents in a lottery
         m_inds <- sample(
@@ -366,33 +368,33 @@ for (m in c(1, 5)) {
           size = pop_size,
           replace = TRUE
         )
-
+        
         f_inds <- sample((pop_size / 2):pop_size,
                          size = pop_size,
                          replace = TRUE
-                         )
-
-
+        )
+        
+        
         parents <- cbind(m_inds, f_inds)
-
+        
         mean_parent <- (do.call(rbind, phenotypes[m_inds]) +  do.call(rbind, phenotypes[f_inds]))/2
-
-        pop <- cbind(pop[cbind(parents[, 1], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 1], sample(3:4, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(3:4, nrow(pop), TRUE))])
-
-        offspring_phenotypes <- do.call(rbind, Map(motifsGtoP[[m]], pop[, 1] + pop[, 2], pop[, 3] + pop[, 4]))
-
+        
+        pop_test <- cbind(pop[cbind(parents[, 1], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 1], sample(3:4, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(3:4, nrow(pop), TRUE))])
+        
+        offspring_phenotypes <- do.call(rbind, Map(motifsGtoP[[m]], pop_test[, 1] + pop_test[, 2], pop_test[, 3] + pop_test[, 4]))
+        
         df <- as.data.frame(cbind(mean_parent, offspring_phenotypes))
         colnames(df) <- c("mp_trait1", "mp_trait2", "off_trait1", "off_trait2")
-
+        
         fit <- lm(cbind(off_trait1, off_trait2) ~ mp_trait1  + mp_trait2,
                   data = df)
-
+        
         B <- t(coef(fit)[-1, ])
-
-
+        
+        
         P <- cov(mean_parent)
-        G_m <- B %*% P
-
+        G_m <- 2 * B %*% P
+        
         results2[samples_per_run * (rep - 1) + samples_per_run * (replicates) * (m - 1) + floor(g/interval), ] <- c(
           m,
           rep,
@@ -423,7 +425,7 @@ y_coords <- seq(0, 15, length.out = res)
 
 
 base <- outer(x_coords, y_coords, function(x, y) {
-  gen_perlin(x - 1.0, y + 2.0, frequency = 0.05, seed = 76)
+  gen_perlin(x - 0, y + 1.0, frequency = 0.05, seed = 44)
 })
 
 base <- (base + 1) / 2
@@ -431,7 +433,7 @@ base <- (base + 1) / 2
 terrain_steep <- base^2
 
 base2 <- outer(x_coords, y_coords, function(x, y) {
-  gen_perlin(x - 2.5, y + 1.0, frequency = 0.05, seed = 76)
+  gen_perlin(x - 1, y + 0.0, frequency = 0.05, seed = 44)
 })
 
 base2 <- (base2 + 1) / 2
@@ -503,7 +505,7 @@ steepest_ascent <- function(x0,
 }
 
 
-ascent_path <- steepest_ascent(6.4, 1.12)
+ascent_path <- steepest_ascent(4, 1)
 
 
 p_A <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
@@ -568,8 +570,8 @@ ellipse_df <- results2 %>%
   rowwise() %>%
   mutate(ellipse = list({
     G_matrix <- matrix(c(Gvar1_, Gcov_, Gcov_, Gvar2_),
-                    nrow = 2,
-                    byrow = TRUE)
+                       nrow = 2,
+                       byrow = TRUE)
     
     if (any(eigen(G_matrix, symmetric = TRUE)$values <= 0)) {
       return(NULL)
@@ -615,14 +617,14 @@ p_B <- ggplot(filter(results, motif == 1 |
               aes(mean_x1, mean_x2, group = rep)) +
   geom_path() +
   geom_path(
-    data = filter(M_matrices, rep == 1, motif == 1 | motif == 5),
+    data = filter(M_matrices, rep == 1, motif == 1 | motif == 5, time %% 50 == 0 | time == 1),
     aes(ex, ey, group = interaction(rep, time)),
     inherit.aes = FALSE,
     colour = "#00BFC4",
     alpha = 0.5
   ) +
   geom_path(
-    data = filter(ellipse_df, rep == 1, motif == 1 | motif == 5, ),
+    data = filter(ellipse_df, rep == 1, motif == 1 | motif == 5, time %% 50 == 0 | time == 1),
     aes(x, y, group = interaction(rep, time)),
     inherit.aes = FALSE,
     colour = "#F8766D",
@@ -641,7 +643,7 @@ matrix_data$Gvar1 <- matrix_data$Gvar1_
 matrix_data$Gvar2 <- matrix_data$Gvar2_
 matrix_data$Gcov <- matrix_data$Gcov_
 
-matrix_data <- select(matrix_data, -Gvar1_, -Gvar2_, -Gcov_)
+matrix_data <- dplyr::select(matrix_data, -Gvar1_, -Gvar2_, -Gcov_)
 
 matrix_data <- matrix_data %>%
   rowwise() %>%
@@ -676,7 +678,7 @@ matrix_data_renamed <- matrix_data_renamed %>%
 
 my_scale <- scale_color_discrete(name = NULL, labels = c("G-matrix", "M-matrix"))
 
-p_C1 <- ggplot(filter(matrix_data_renamed, matrix == "G"), aes(time, ecc, colour = matrix)) +
+p_C1 <- ggplot(filter(matrix_data_renamed), aes(time, ecc, colour = matrix)) +
   geom_line() + my_scale +
   facet_wrap(~ motif, labeller = labeller(
     motif = function(x)
@@ -720,8 +722,8 @@ p_C2 <- ggplot(matrix_results) +
   geom_line(aes(time, G_angle, colour = "G-matrix")) +
   geom_line(aes(time, M_angle, colour = "M-matrix")) +
   facet_wrap(~ motif) + labs(y = "Angle", colour = "") +  scale_color_discrete(guide = "none") +
-  scale_y_continuous(breaks = c(-50, 0, 50),
-                     labels = c("-50°", "0°", "50°")) +
+  scale_y_continuous(breaks = c(25, 50, 75),
+                     labels = c("25°", "50°", "75°"), limits = c(25, 75)) +
   theme_minimal() + theme(
     axis.title.x = element_blank(),
     axis.text.x  = element_blank(),
@@ -746,7 +748,7 @@ p_C3 <- ggplot(matrix_results) +
   geom_line(aes(time, G_gen_var, colour = "G-matrix")) +
   geom_line(aes(time, M_gen_var, colour = "M-matrix")) +
   facet_wrap(~ motif) + labs(x = "Time", y = "Determinant", colour = "") +  scale_color_discrete(guide = "none") +
-  theme_minimal() + theme(strip.text = element_blank()) + xlim(c(0, 10000))
+  theme_minimal() + theme(strip.text = element_blank()) + scale_y_continuous(labels = scales::label_scientific())
 
 
 
@@ -780,8 +782,8 @@ library(gtable)
 library(cowplot)
 library(patchwork)
 
-xlims <- c(0, 12)
-ylims <- c(0, 8)
+xlims <- c(0, 10)
+ylims <- c(3, 11)
 
 common_theme <- theme_minimal() +
   theme(
@@ -802,13 +804,13 @@ p_A2 <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
     size = 0.5,
     inherit.aes = FALSE
   ) +
-  # geom_path(
-  #   data = ascent_path,
-  #   aes(x = y, y = x),
-  #   color = "red",
-  #   linewidth = 1,
-  #   inherit.aes = FALSE
-  # ) +
+  geom_path(
+    data = ascent_path,
+    aes(x = y, y = x),
+    color = "red",
+    linewidth = 1,
+    inherit.aes = FALSE
+  ) +
   annotate(
     "point",
     x = maxima$x[1:2],
@@ -819,7 +821,7 @@ p_A2 <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
     colour = "red"
   ) +
   scale_fill_viridis_c() +
-  scale_x_continuous(limits = xlims, expand = c(0, 0)) +
+  scale_x_continuous(limits = xlims, expand = c(0, 0), labels = scales::label_number(accuracy = 1)) +
   scale_y_continuous(limits = ylims, expand = c(0, 0)) +
   facet_wrap(~ motif,
              labeller = labeller(
@@ -836,15 +838,15 @@ p_A2 <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
 p_B2 <- ggplot(filter(results, motif %in% c(1, 5), rep == 1),
                aes(mean_x1, mean_x2, group = rep)) +
   geom_path(linewidth = 0.3) +
-  #geom_path(
-  #  data = filter(M_matrices, rep == 1, motif %in% c(1, 5)),
-  #  aes(ex, ey, group = interaction(rep, time)),
-  #  colour = "#00BFC4",
-  #  alpha = 0.5,
-  #  inherit.aes = FALSE
-  #) +
   geom_path(
-    data = filter(ellipse_df, rep == 1, motif %in% c(1, 5)),
+    data = filter(M_matrices, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
+    aes(ex, ey, group = interaction(rep, time)),
+    colour = "#00BFC4",
+    alpha = 0.5,
+    inherit.aes = FALSE
+  ) +
+  geom_path(
+    data = filter(ellipse_df, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
     aes(x, y, group = interaction(rep, time)),
     colour = "#F8766D",
     alpha = 0.5,
@@ -859,7 +861,7 @@ p_B2 <- ggplot(filter(results, motif %in% c(1, 5), rep == 1),
     stroke = 0.75,
     colour = "red"
   ) +
-  scale_x_continuous(limits = xlims, expand = c(0, 0)) +
+  scale_x_continuous(limits = xlims, expand = c(0, 0), labels = scales::label_number(accuracy = 1)) +
   scale_y_continuous(limits = ylims, expand = c(0, 0)) +
   facet_wrap(~ motif,
              labeller = labeller(

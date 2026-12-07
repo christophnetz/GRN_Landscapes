@@ -13,6 +13,7 @@ library(rootSolve)
 library(viridis)
 library(ggnewscale)
 library(MASS)
+library(cowplot)
 
 ###
 Gmat1 <- 5*matrix(c(0.2, 0, 0, 0.2), nrow = 2)
@@ -110,8 +111,8 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
     
     
     pop <- cbind(
-      pop[cbind(parents[,1], sample(1:1, nrow(pop), TRUE))],
-      pop[cbind(parents[,2], sample(1:1, nrow(pop), TRUE))],#
+      pop[cbind(parents[,1], sample(1:2, nrow(pop), TRUE))],
+      pop[cbind(parents[,2], sample(1:2, nrow(pop), TRUE))],#
       pop[cbind(parents[,1], sample(3:4, nrow(pop), TRUE))],
       pop[cbind(parents[,2], sample(3:4, nrow(pop), TRUE))]#
     )
@@ -231,7 +232,7 @@ options(future.rng.onMisuse = "error")
 for (m in 1:3) {
   print(paste0("motif: ", m))
   
-  for (repl_ in 1:5) {
+  for (repl_ in 1:10) {
     print(paste0("repl: ", repl_))
     
     #for(i_ in 1:length(targets1)){
@@ -371,9 +372,9 @@ master_border_df <- do.call(rbind, all_borders_list)
 
 
 
-selected_motif = 3
+selected_motif = 2
 
-plot_motif3 <- ggplot(noise_df, aes(x = x, y = y)) +
+plot_motif2 <- ggplot(noise_df, aes(x = x, y = y)) +
   
   # --- Background: Perlin noise (continuous fill)
   geom_raster(aes(fill = (z + 1) / 2)) +
@@ -489,8 +490,8 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed) {
     
     
     pop <- cbind(
-      pop[cbind(parents[,1], sample(1:1, nrow(pop), TRUE))],
-      pop[cbind(parents[,2], sample(1:1, nrow(pop), TRUE))],#
+      pop[cbind(parents[,1], sample(1:2, nrow(pop), TRUE))],
+      pop[cbind(parents[,2], sample(1:2, nrow(pop), TRUE))],#
       pop[cbind(parents[,1], sample(3:4, nrow(pop), TRUE))],
       pop[cbind(parents[,2], sample(3:4, nrow(pop), TRUE))]#
     )
@@ -643,8 +644,6 @@ legend <- get_legend(
 plot_motif1 <- plot_motif1 + theme(legend.position = "none", plot.margin = margin(t = 25, r = 0, b = 0, l = 0))
 plot_motif2 <- plot_motif2 + theme(legend.position = "none",plot.margin = margin(t = 25, r = 0, b = 0, l = 0))
 plot_motif3 <- plot_motif3 + theme(legend.position = "none", plot.margin = margin(t = 25, r = 0, b = 0, l = 0))
-
-library(cowplot)
 
 plot1 <- plot1+ guides(fill = "none")
 
