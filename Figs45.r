@@ -1,10 +1,7 @@
-#######
-# Code for fig. 4&5: Run simulations for a number of landscapes of a given frequency,
-# compare the outcomes
-#######
+#####################################################################################################
+###   Script for Figure 4&5: Developmental bias and adaptive landscapes of different complexity   ###
+#####################################################################################################
 
-
-### Libraries
 library(tidyverse)
 library(deSolve)
 library(Rlab)
@@ -15,14 +12,8 @@ library(future.apply)
 library(rootSolve)
 library(ggpubr)
 
-#Parameters
-pop_size = 1000
-G <- 10000
-mut_rate <- 0.05
-mut_dist <- 0.2 # not default parameter, increases the divergence effect a bit
-threshold <- 500
 
-
+### Gene regulatory motifs
 motif_1 <- function(a1, a2, g = 1, th = 5) {
   x1 <- a1 / g
   x2 <- a2 * (x1 / (th + x1)) / g
@@ -126,7 +117,7 @@ motifsPtoG <- list(
   motifPG_6  = motifPG_6
 )
 
-
+### Determine local maxima of an adaptive landscape
 count_local_maxima <- function(z, x, y) {
   nrow_z <- nrow(z)
   ncol_z <- ncol(z)
@@ -155,13 +146,26 @@ count_local_maxima <- function(z, x, y) {
   
 }
 
-# Run replicate function, for parallel-threading
+### Simulation parameters
+pop_size = 1000  # Population size
+G <- 10000       # Number of generations
+mut_rate <- 0.05 # Mutation rate
+mut_dist <- 0.2  # Mutations standard deviation; increased from default to highlight the divergence effect
+threshold <- 500 # Stopping threshold
+
+
+# Simulation function
 run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
   
+  # Determine genotype from phenotypic origin, evenly split across two alleles per locus
   genotype <- rep(motifsPtoG[[m]](x1, x2), each=2)/2
   
+  #Initialize population of diploid individuals, phenotypes
   pop <- matrix(rep(genotype, pop_size), nrow = pop_size, byrow = TRUE)
   phenotypes <- replicate(pop_size, c(x1, x2), simplify = FALSE)
+  
+  # Read out intial fitness from adaptive landscape
+  # Offsets 0.5 serve to avoid edge effects 
   fitness <-   rep((gen_perlin(
     x = x1 + 0.5,
     y = x2 + 0.5,
@@ -299,7 +303,7 @@ for (freq in my_frequencies) {
     print(lan)
     my_seed <- sample(1:10000, 1) # random landscape / seed
     
-    res <- 1000 # Resolution (100x100)
+    res <- 1000 
     x_coords <- seq(0.5, 30.5, length.out = res) # shifted grid to avoid lattice effects from perlin noise
     y_coords <- seq(0.5, 30.5, length.out = res)
     noise_matrix <- outer(x_coords, y_coords, function(x, y) {
@@ -487,7 +491,7 @@ ggarrange(p1, p2, labels = c("A", "B"), widths = c(1.2,1))
 ggsave("fig4.png", width = 11, height = 5, bg = "white", dpi = 600)
 
 #############################################
-
+### Figure 5
 
 J1 <- function(x1, x2, g = 1, th = 5) {
   

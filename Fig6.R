@@ -1,7 +1,7 @@
-###
-# Everything to create figure 6/trajectories
+################################################################################################
+###   Script for Figure 6: Populations with similar M-matrices diverge to different optima   ###
+################################################################################################
 
-### Libraries
 library(tidyverse)
 library(deSolve)
 library(Rlab)
@@ -11,11 +11,13 @@ library(future)
 library(future.apply)
 library(rootSolve)
 library(ellipse)
+library(grid)
+library(gtable)
+library(cowplot)
+library(patchwork)
 
 
-###
-#Hether & Hohenlohe
-
+### Gene regulatory motifs 1-6
 motif_1 <- function(a1, a2, g = 1, th = 5) {
   x1 <- a1 / g
   x2 <- a2 * (x1 / (th + x1)) / g
@@ -32,19 +34,15 @@ motif_2 <- function(a1, a2, g = 1, th = 5) {
 }
 
 motif_3 <- function(a1, a2, g = 1, th = 5) {
-  x1 <- (2 * th * a1 * sqrt(g)) / ((-a1 + th * g) * sqrt(g) + sqrt(4 * a1 *
-                                                                     a2 * g + ((a1 + th * g)^2) * g))
-  x2 <- (-(a1 + th * g) * sqrt(g) + sqrt(4 * a1 * a2 * g + ((a1 + th * g)^2) *
-                                           g)) / (2 * g * sqrt(g))
+  x1 <- (2 * th * a1 * sqrt(g)) / ((-a1 + th * g) * sqrt(g) + sqrt(4 * a1 * a2 * g + ((a1 + th * g)^2) * g))
+  x2 <- (-(a1 + th * g) * sqrt(g) + sqrt(4 * a1 * a2 * g + ((a1 + th * g)^2) * g)) / (2 * g * sqrt(g))
   
   return(c(x1, x2))
 }
 
 motif_4 <- function(a1, a2, g = 1, th = 5) {
-  x1 <- (a1 - a2 - g * th + sqrt(4 * a1 * g * th + (a1 - a2 - g * th)^2)) /
-    (2 * g)
-  x2 <- (-a1 + a2 - g * th + sqrt(4 * a1 * g * th + (a1 - a2 - g * th)^2)) /
-    (2 * g)
+  x1 <- ( a1 - a2 - g * th + sqrt(4 * a1 * g * th + (a1 - a2 - g * th)^2)) / (2 * g)
+  x2 <- (-a1 + a2 - g * th + sqrt(4 * a1 * g * th + (a1 - a2 - g * th)^2)) / (2 * g)
   
   return(c(x1, x2))
 }
@@ -121,9 +119,6 @@ motifsPtoG <- list(
 
 
 ### Jacobians
-mut_dist <- 0.05
-
-Sigma <- mut_rate * matrix(c(2 * mut_dist, 0, 0, 2 * mut_dist), nrow = 2)
 
 J1 <- function(x1, x2, g = 1, th = 5) {
   a1 <- g * x1
@@ -203,7 +198,6 @@ J6 <- function(x1, x2, g = 1, th = 5) {
   return(matrix(c(1 / g, 0, 0, 1 / g), nrow = 2))
 }
 
-
 J_matrix <- list(
   J1  = J1,
   J2  = J2,
@@ -213,18 +207,12 @@ J_matrix <- list(
   J6  = J6
 )
 
-mat_to_ellipse <- function(M, centre, level = 0.95) {
-  e <- as.data.frame(ellipse(M, centre = centre, level = level))
-  colnames(e) <- c("ex", "ey")
-  e
-}
 
-
-### Parameters
+### Simulation parameters
 pop_size = 10000
-G <- 2000 # 12000
-mut_rate <- 0.05 #0.008
-mut_dist <- 0.05  #0.04
+G <- 2000 
+mut_rate <- 0.05 
+mut_dist <- 0.05  
 
 replicates <- 1
 nr_motives <- 2
@@ -233,7 +221,7 @@ samples_per_run <- G / interval
 length_df1 <- G * replicates * nr_motives
 length_df2 <- samples_per_run * replicates * nr_motives
 results <- data.frame(
-  motif  = numeric(length_df1),
+  motif   = numeric(length_df1),
   rep     = numeric(length_df1),
   time    = numeric(length_df1),
   mean_x1 = numeric(length_df1),
@@ -241,7 +229,7 @@ results <- data.frame(
 )
 
 results2 <- data.frame(
-  motif  = numeric(length_df2),
+  motif   = numeric(length_df2),
   rep     = numeric(length_df2),
   time    = numeric(length_df2),
   mean_x1 = numeric(length_df2),
@@ -249,9 +237,9 @@ results2 <- data.frame(
   Gvar1   = numeric(length_df2),
   Gvar2   = numeric(length_df2),
   Gcov    = numeric(length_df2),
-  Gvar1_   = numeric(length_df2),
-  Gvar2_   = numeric(length_df2),
-  Gcov_    = numeric(length_df2)
+  Gvar1_  = numeric(length_df2),
+  Gvar2_  = numeric(length_df2),
+  Gcov_   = numeric(length_df2)
 )
 
 
@@ -263,8 +251,6 @@ fitness <- vector()
 
 ### Fitness
 # base contributions
-
-
 fitness_fun <- function(a, b, beta = 100) {
   ea <- exp(beta * a)
   eb <- exp(beta * b)
@@ -274,9 +260,7 @@ fitness_fun <- function(a, b, beta = 100) {
 
 
 
-t0 <- Sys.time()
 for (m in c(1, 5)) {
-  # for (m in 1:nr_motives) {
   print(m)
   
   for (rep in 1:replicates) {
@@ -297,7 +281,7 @@ for (m in c(1, 5)) {
       ) + 1
     ) / 2)^2, ((
       gen_perlin(
-        x = 1 - -1,
+        x = 1 -1,
         y = 4 + 0,
         frequency = 0.05,
         seed = 44
@@ -413,10 +397,9 @@ for (m in c(1, 5)) {
   }
 }
 
-Sys.time() - t0
 
 ###
-# Plot trajectories and G matrices
+# Plot trajectories and G-matrices
 ###
 # Plot A
 res <- 500
@@ -424,32 +407,13 @@ x_coords <- seq(0, 15, length.out = res)
 y_coords <- seq(0, 15, length.out = res)
 
 
-base <- outer(x_coords, y_coords, function(x, y) {
+terrain <- fitness_fun(
+  ((outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x - 0, y + 1.0, frequency = 0.05, seed = 44)
-})
-
-base <- (base + 1) / 2
-
-terrain_steep <- base^2
-
-base2 <- outer(x_coords, y_coords, function(x, y) {
+}) + 1) / 2)^2, 
+((outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x - 1, y + 0.0, frequency = 0.05, seed = 44)
-})
-
-base2 <- (base2 + 1) / 2
-
-terrain_steep2 <- base2^2
-
-softmax2 <- function(a, b, beta = 5) {
-  ea <- exp(beta * a)
-  eb <- exp(beta * b)
-  ea / (ea + eb)
-}
-
-w <- softmax2(terrain_steep, terrain_steep2, beta = 100)
-
-terrain <- w * terrain_steep + (1 - w) * terrain_steep2
-
+}) + 1) / 2)^2)
 
 noise_df <- expand.grid(x = x_coords, y = y_coords)
 
@@ -507,16 +471,26 @@ steepest_ascent <- function(x0,
 
 ascent_path <- steepest_ascent(4, 1)
 
+### Plotting settings
+xlims <- c(0, 10)
+ylims <- c(3, 11)
+
+common_theme <- theme_minimal() +
+  theme(
+    strip.text = element_text(),
+    strip.background = element_blank(),
+    legend.position = "none",
+    panel.spacing.x = unit(3, "mm"),
+    plot.margin = margin(5.5, 5.5, 5.5, 5.5)
+  )
+###
 
 p_A <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
   geom_raster() +
-  
   geom_point(
-    data = filter(results, motif != 0, rep == 1, motif == 1 |
-                    motif == 5),
+    data = filter(results, motif != 0, rep == 1, motif %in% c(1, 5)),
     aes(x = mean_x1, y = mean_x2, colour = time),
-    #color = "red",
-    size = 1,
+    size = 0.5,
     inherit.aes = FALSE
   ) +
   geom_path(
@@ -524,35 +498,31 @@ p_A <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
     aes(x = y, y = x),
     color = "red",
     linewidth = 1,
-    inherit.aes = FALSE,
+    inherit.aes = FALSE
   ) +
-  
-  #coord_equal() +
-  scale_fill_viridis_c() +
-  facet_wrap(~ motif, labeller = labeller(
-    motif = function(x)
-      paste("Motif", x)
-  )) +
-  theme_minimal() +
   annotate(
     "point",
     x = maxima$x[1:2],
     y = maxima$y[1:2],
     shape = 4,
-    size = 1,
-    color = "red"
+    size = 0.75,
+    stroke = 0.75,
+    colour = "red"
   ) +
-  labs(
-    title = "",
-    fill = "Fitness",
-    color = "Time",
-    x = expression("Phenotype" ~ x[1]),
-    y = expression("Phenotype" ~ x[2])
-    
-    
-  )
+  scale_fill_viridis_c() +
+  scale_x_continuous(limits = xlims, expand = c(0, 0), labels = scales::label_number(accuracy = 1)) +
+  scale_y_continuous(limits = ylims, expand = c(0, 0)) +
+  facet_wrap(~ motif,
+             labeller = labeller(
+               motif = function(x)
+                 paste("Motif", x)
+             ),
+             scales = "fixed") +
+  coord_equal() +
+  labs(x = expression("Phenotype" ~ x[1]), y = expression("Phenotype" ~ x[2])) +
+  common_theme + labs(tag = "A")
+
 p_A
-#ggsave("motif_div-trajectories.png", width = 7, height = 5, bg = "white")
 
 # Plot B
 cov_ellipse <- function(mu, Sigma, level = 0.95, n = 100) {
@@ -593,6 +563,11 @@ data_for_M <- results %>%
             x2 = first(mean_x2),
             .groups = "drop")
 
+mat_to_ellipse <- function(M, centre, level = 0.95) {
+  e <- as.data.frame(ellipse(M, centre = centre, level = level))
+  colnames(e) <- c("ex", "ey")
+  e
+}
 
 calculate_M_ellipses_df <- function(data, Sigma, level = 0.95) {
   data %>%
@@ -612,28 +587,43 @@ calculate_M_ellipses_df <- function(data, Sigma, level = 0.95) {
 
 M_matrices <- calculate_M_ellipses_df(data_for_M, 2*Sigma)
 
-p_B <- ggplot(filter(results, motif == 1 |
-                       motif == 5, rep == 1),
-              aes(mean_x1, mean_x2, group = rep)) +
-  geom_path() +
+p_B <- ggplot(filter(results, motif %in% c(1, 5), rep == 1),
+               aes(mean_x1, mean_x2, group = rep)) +
+  geom_path(linewidth = 0.3) +
   geom_path(
-    data = filter(M_matrices, rep == 1, motif == 1 | motif == 5, time %% 50 == 0 | time == 1),
+    data = filter(M_matrices, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
     aes(ex, ey, group = interaction(rep, time)),
-    inherit.aes = FALSE,
     colour = "#00BFC4",
-    alpha = 0.5
+    alpha = 0.5,
+    inherit.aes = FALSE
   ) +
   geom_path(
-    data = filter(ellipse_df, rep == 1, motif == 1 | motif == 5, time %% 50 == 0 | time == 1),
+    data = filter(ellipse_df, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
     aes(x, y, group = interaction(rep, time)),
-    inherit.aes = FALSE,
     colour = "#F8766D",
-    alpha = 0.5
+    alpha = 0.5,
+    inherit.aes = FALSE
   ) +
-  
-  facet_wrap(~ motif) +
+  annotate(
+    "point",
+    x = maxima$x[1:2],
+    y = maxima$y[1:2],
+    shape = 4,
+    size = 0.75,
+    stroke = 0.75,
+    colour = "red"
+  ) +
+  scale_x_continuous(limits = xlims, expand = c(0, 0), labels = scales::label_number(accuracy = 1)) +
+  scale_y_continuous(limits = ylims, expand = c(0, 0)) +
+  facet_wrap(~ motif,
+             labeller = labeller(
+               motif = function(x)
+                 ""
+             ),
+             scales = "fixed") +
   coord_equal() +
-  theme_minimal() + xlab(expression(x[1])) + ylab(expression(x[2])) + theme(strip.text = element_blank())
+  labs(x = expression("Phenotype" ~ x[1]), y = expression("Phenotype" ~ x[2])) +
+  common_theme + labs(tag = "B")
 
 p_B
 ############
@@ -731,8 +721,6 @@ p_C2 <- ggplot(matrix_results) +
   ) + theme(strip.text = element_blank())
 
 
-
-
 matrix_results <- matrix_results %>%
   mutate(
     # generalized variance = determinant
@@ -751,350 +739,31 @@ p_C3 <- ggplot(matrix_results) +
   theme_minimal() + theme(strip.text = element_blank()) + scale_y_continuous(labels = scales::label_scientific())
 
 
+### Combining plots
 
+g1 <- ggplotGrob(p_A)
+g2 <- ggplotGrob(p_B)
 
-library(patchwork)
-
-p_A <- p_A + labs(tag = "A")
-p_B <- p_B + labs(tag = "B")
-p_C1 <- p_C1 + labs(tag = "C")
-
-
-left_column <- p_A / p_B + plot_layout()
-right_column <- (p_C1 / p_C2 / p_C3) +
-  plot_layout(guides = "collect") &
-  theme(legend.position = "bottom")
-
-
-combined_patchwork <- (combined_plot | right_column) +
-  plot_layout(widths = c(1.5, 1))
-
-
-combined_patchwork
-
-ggsave("fig6_new.png", width = 8.3, height = 4.65, dpi=300)
-ggsave("fig6_new.svg", width = 8.3, height = 4.65, dpi=300)
-
-####################################
-
-library(grid)
-library(gtable)
-library(cowplot)
-library(patchwork)
-
-xlims <- c(0, 10)
-ylims <- c(3, 11)
-
-common_theme <- theme_minimal() +
-  theme(
-    strip.text = element_text(),
-    strip.background = element_blank(),
-    legend.position = "none",
-    panel.spacing.x = unit(3, "mm"),
-    plot.margin = margin(5.5, 5.5, 5.5, 5.5)
-  )
-
-# --- 4. Rebuild plots with identical structure --------------------------------
-
-p_A2 <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
-  geom_raster() +
-  geom_point(
-    data = filter(results, motif != 0, rep == 1, motif %in% c(1, 5)),
-    aes(x = mean_x1, y = mean_x2, colour = time),
-    size = 0.5,
-    inherit.aes = FALSE
-  ) +
-  geom_path(
-    data = ascent_path,
-    aes(x = y, y = x),
-    color = "red",
-    linewidth = 1,
-    inherit.aes = FALSE
-  ) +
-  annotate(
-    "point",
-    x = maxima$x[1:2],
-    y = maxima$y[1:2],
-    shape = 4,
-    size = 0.75,
-    stroke = 0.75,
-    colour = "red"
-  ) +
-  scale_fill_viridis_c() +
-  scale_x_continuous(limits = xlims, expand = c(0, 0), labels = scales::label_number(accuracy = 1)) +
-  scale_y_continuous(limits = ylims, expand = c(0, 0)) +
-  facet_wrap(~ motif,
-             labeller = labeller(
-               motif = function(x)
-                 paste("Motif", x)
-             ),
-             scales = "fixed") +
-  coord_equal() +
-  labs(x = expression("Phenotype" ~ x[1]), y = expression("Phenotype" ~ x[2])) +
-  common_theme + labs(tag = "A")
-
-
-
-p_B2 <- ggplot(filter(results, motif %in% c(1, 5), rep == 1),
-               aes(mean_x1, mean_x2, group = rep)) +
-  geom_path(linewidth = 0.3) +
-  geom_path(
-    data = filter(M_matrices, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
-    aes(ex, ey, group = interaction(rep, time)),
-    colour = "#00BFC4",
-    alpha = 0.5,
-    inherit.aes = FALSE
-  ) +
-  geom_path(
-    data = filter(ellipse_df, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
-    aes(x, y, group = interaction(rep, time)),
-    colour = "#F8766D",
-    alpha = 0.5,
-    inherit.aes = FALSE
-  ) +
-  annotate(
-    "point",
-    x = maxima$x[1:2],
-    y = maxima$y[1:2],
-    shape = 4,
-    size = 0.75,
-    stroke = 0.75,
-    colour = "red"
-  ) +
-  scale_x_continuous(limits = xlims, expand = c(0, 0), labels = scales::label_number(accuracy = 1)) +
-  scale_y_continuous(limits = ylims, expand = c(0, 0)) +
-  facet_wrap(~ motif,
-             labeller = labeller(
-               motif = function(x)
-                 ""
-             ),
-             scales = "fixed") +
-  coord_equal() +
-  labs(x = expression("Phenotype" ~ x[1]), y = expression("Phenotype" ~ x[2])) +
-  common_theme + labs(tag = "B")
-
-# --- 5. Convert to grobs and FORCE alignment ----------------------------------
-
-g1 <- ggplotGrob(p_A2)
-g2 <- ggplotGrob(p_B2)
-
-# Force identical widths/heights (this is the key step)
 g1$widths  <- unit.pmax(g1$widths, g2$widths)
 g2$widths  <- unit.pmax(g1$widths, g2$widths)
 
 g1$heights <- unit.pmax(g1$heights, g2$heights)
 g2$heights <- unit.pmax(g1$heights, g2$heights)
 
-# # --- 6. Draw final aligned plot -----------------------------------------------
-# label_A <- textGrob("A", x = unit(-0.1, "npc"), y = unit(1.1, "npc"),
-#                     just = c("left", "top"),
-#                     gp = gpar(fontsize = 16, fontface = "bold"))
-# label_A <- grobTree(
-#   rectGrob(gp = gpar(fill = NA, col = NA)),
-#   textGrob("A", gp = gpar(fontsize = 16, fontface = "bold"))
-# )
-# label_B <- textGrob("B", x = unit(0, "npc"), y = unit(1, "npc"),
-#                     just = c("left", "top"),
-#                     gp = gpar(fontsize = 16, fontface = "bold"))
-#
-# label_A <- grobTree(
-#   textGrob("A", gp = gpar(fontsize = 16, fontface = "bold")),
-#   cl = "off"
-# )
-#
-# label_B <- grobTree(
-#   textGrob("B", gp = gpar(fontsize = 16, fontface = "bold")),
-#   cl = "off"
-# )
-#
-# g1 <- gtable_add_grob(g1, label_A,
-#                       t = 1, l = 1,
-#                       z = Inf)
-#
-# g2 <- gtable_add_grob(g2, label_B,
-#                       t = 1, l = 1,
-#                       z = Inf)
-#
-# g1 <- gtable_add_grob(g1, label_A, t = 1, l = 1, z = Inf)
-# g2 <- gtable_add_grob(g2, label_B, t = 1, l = 1, z = Inf)
-#
-
-
-grid.newpage()
-#combined <- grid.draw(rbind(g1, g2))
 combined <- rbind(g1, g2)
-combined_plot <- wrap_elements(full = combined)
+left_column <- wrap_elements(full = combined)
+
+p_C1 <- p_C1 + labs(tag = "C")
+
+right_column <- (p_C1 / p_C2 / p_C3) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
 
 
+combined_patchwork <- (left_column | right_column) +
+  plot_layout(widths = c(1.5, 1))
 
+combined_patchwork
 
+ggsave("fig6_new.png", width = 8.3, height = 4.65, dpi=300)
 
-################################
-
-# G-matrix determination, hether and hohenlohe
-
-
-getG <- function(G.object,
-                 useAll = "TRUE",
-                 totalMales = Pop1.sires,
-                 totalFemales = Pop1.dams,
-                 Bayes = TRUE) {
-  X = G.object$IELs
-  motif = G.object$motif
-  
-  if (G.object$n.sires > design.limit.sires) {
-    n.sires <- design.limit.sires
-  } else {
-    n.sires <- G.object$n.sires
-  }
-  if (G.object$n.dams > design.limit.dams) {
-    n.dams <- design.limit.dams
-  } else {
-    n.dams <- G.object$n.dams
-  }
-  parents <- G.object$IELs
-  
-  
-  P1 <- rep(sample(1:totalMales, n.sires, replace = FALSE), each = n.dams)
-  P2 <- sample((totalMales + 1):(totalMales + totalFemales),
-               n.dams * n.sires,
-               replace = FALSE)
-  
-  Ped <- cbind(1:length(P1) + 5000000, P1, P2)
-  
-  # SIMULATE MATING
-  X.offspring <- t(sapply(1:length(P1), function(x, ...) {
-    to.mate <- Ped[x, 2:3]
-    
-    gametes1 <- rbind(as.numeric(X[to.mate[[1]], ][c(1, 3)]), as.numeric(X[to.mate[[1]], ][c(2, 4)]))
-    g1 <- apply(gametes1, 2, function(x) {
-      tmp <- sample(x, size = 1)
-    })
-    
-    
-    gametes2 <- rbind(as.numeric(X[to.mate[[2]], ][c(1, 3)]), as.numeric(X[to.mate[[2]], ][c(2, 4)]))
-    g2 <- apply(gametes2, 2, function(x) {
-      tmp <- sample(x, size = 1)
-    })
-    
-    return(c(g1[1], g2[1], g1[2], g2[2]))
-    
-  }))
-  
-  Ped <- ped <- rbind(cbind(c(unique(P1), unique(P2)), rep(NA, n.sires +
-                                                             (n.sires * n.dams)), rep(NA, n.sires + (n.sires * n.dams))), Ped)
-  
-  colnames(Ped) = c("animal", "FATHER", "DAM")
-  
-  Ped <- inverseA(Ped)
-  Ped <- Ped$Ainv
-  head(Ped[1:5, 1:5])
-  
-  n.traits = 2
-  
-  RENTS = GenoPhenoMapping(parents[c(unique(P1), unique(P2)), ],
-                           motif = motif,
-                           plot = FALSE,
-                           theta = theta)
-  OFFSPRING = GenoPhenoMapping(X.offspring,
-                               motif = motif,
-                               plot = FALSE,
-                               theta = theta)
-  
-  Data <- data.frame(ped, rbind(RENTS, OFFSPRING))
-  colnames(Data) = c("animal", "sire", "dam", "p1", "p2")
-  
-  
-  # Choice of Priors # # # #
-  phen.var = cov(Data[, -c(1:3)])
-  
-  prior2.8 <- list(G = list(G1 = list(
-    V = phen.var,
-    n = 2,
-    alpha.mu = c(0, 0),
-    alpha.V = diag(2) * 1000
-  )), R = list(V = diag(2) * 1000, n = (0.002)))
-  
-  
-  # # # # # # # # # # # # # #
-  
-  # Call MCMCglmm
-  model <- MCMCglmm(
-    cbind(p1, p2) ~ trait - 1,
-    random =  ~ us(trait):animal,
-    ,
-    rcov =  ~ us(trait):units,
-    family = c("gaussian", "gaussian"),
-    ginverse = list(animal = Ped),
-    data = Data,
-    burnin = 1000,
-    thin = 25,
-    nitt = 13000,
-    prior = prior2.8,
-    verbose = T,
-    pr = TRUE
-  ) # set pr==TRUE if you want BVs
-  
-  
-  # Summarize
-  if (useAll == "TRUE") {
-    G = matrix(
-      c(
-        posterior.mode(model$VCV[, "p1:p1.animal"]),
-        posterior.mode(model$VCV[, "p1:p2.animal"]),
-        posterior.mode(model$VCV[, "p1:p2.animal"]),
-        posterior.mode(model$VCV[, "p2:p2.animal"])
-      ),
-      2,
-      2,
-      byrow = TRUE
-    )
-    
-    P = matrix(
-      c(
-        posterior.mode(model$VCV[, "p1:p1.animal"] + model$VCV[, "p1:p1.units"]),
-        posterior.mode(model$VCV[, "p1:p2.animal"] + model$VCV[, "p1:p2.units"]),
-        posterior.mode(model$VCV[, "p1:p2.animal"] + model$VCV[, "p1:p2.units"]),
-        posterior.mode(model$VCV[, "p2:p2.animal"] + model$VCV[, "p2:p2.units"])
-      ),
-      2,
-      2,
-      byrow = TRUE
-    )
-    
-    R = matrix(
-      c(
-        posterior.mode(model$VCV[, "p1:p1.units"]),
-        posterior.mode(model$VCV[, "p1:p2.units"]),
-        posterior.mode(model$VCV[, "p1:p2.units"]),
-        posterior.mode(model$VCV[, "p2:p2.units"])
-      ),
-      2,
-      2,
-      byrow = TRUE
-    )
-    
-    BV1 <- sapply(ped[, 1], function(x) {
-      return(posterior.mode(model$Sol[, paste("animal.p1.animal.", x, sep = "")]))
-    })
-    BV2 <- sapply(ped[, 1], function(x) {
-      return(posterior.mode(model$Sol[, paste("animal.p2.animal.", x, sep = "")]))
-    })
-    
-    h2_p1 = posterior.mode(model$VCV[, "p1:p1.animal"] / (model$VCV[, "p1:p1.animal"] + model$VCV[, "p1:p1.units"]))
-    h2_p2 = posterior.mode(model$VCV[, "p2:p2.animal"] / (model$VCV[, "p2:p2.animal"] + model$VCV[, "p2:p2.units"]))
-    
-    
-    
-    return(list(
-      G = G,
-      P = P,
-      R = R,
-      model = model,
-      BVs = cbind(BV1, BV2),
-      h2_p1 = h2_p1,
-      h2_p2 = h2_p2
-    ))
-  }
-  
-}
