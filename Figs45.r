@@ -11,9 +11,10 @@ library(future)
 library(future.apply)
 library(rootSolve)
 library(ggpubr)
+library(igraph)
+library(ggraph)
 
-
-### Gene regulatory motifs
+### Equilibrium states of gene regulatory motifs 1-6
 motif_1 <- function(a1, a2, g = 1, th = 5) {
   x1 <- a1 / g
   x2 <- a2 * (x1 / (th + x1)) / g
@@ -71,6 +72,7 @@ motifsGtoP <- list(
 )
 
 
+### Genotypes for equilibrium states of gene regulatory motifs 1-6
 motifPG_1 <- function(x1, x2, g = 1, th = 5) {
   a1 <- g * x1
   a2 <- (g * x2 * (th + x1)) / (x1)
@@ -118,7 +120,7 @@ motifsPtoG <- list(
 )
 
 ### Determine local maxima of an adaptive landscape
-count_local_maxima <- function(z, x, y) {
+find_local_maxima <- function(z, x, y) {
   nrow_z <- nrow(z)
   ncol_z <- ncol(z)
   
@@ -311,7 +313,7 @@ for (freq in my_frequencies) {
     })
     
     # determine local maxima
-    maxima <- count_local_maxima(noise_matrix, x_coords, y_coords)
+    maxima <- find_local_maxima(noise_matrix, x_coords, y_coords)
     
     #zone within which pop has to cross threshold
     zone <- 0.1
@@ -424,8 +426,7 @@ pairwise_results <- map_dfr(
   }
 )
 
-library(igraph)
-library(ggraph)
+
 
 graph <- graph_from_data_frame(
   pairwise_results,
@@ -484,15 +485,14 @@ p2 <- ggraph(layout) +
     plot.margin = margin(20, 40, 20, 40)
   )
 
-p2
-
 ggarrange(p1, p2, labels = c("A", "B"), widths = c(1.2,1))
 
 ggsave("fig4.png", width = 11, height = 5, bg = "white", dpi = 600)
 
-#############################################
+
 ### Figure 5
 
+# Jacobians
 J1 <- function(x1, x2, g = 1, th = 5) {
   
   a1 <- g*x1
@@ -579,7 +579,7 @@ J_matrix <- list(
 )
 
 
-# M=
+# M-matrix calculation
 Sigma <- matrix(c(2 * mut_dist, 0, 0, 2 * mut_dist), nrow = 2)
 
 M_fun <- function(motif, x1, x2){
@@ -588,24 +588,15 @@ M_fun <- function(motif, x1, x2){
   
 }
 
-
-#######################################
-# with landscape sampling
-load("~/outcomes-long-run.RData")
-
-head(final_results)
-
 final_results <- final_results %>%
   mutate(
     div_x1= (mean_X1 - x1),
     div_x2= (mean_X2 - x2)
   )
 
-
-#################
 # Angles
 
-df_angle <- filter(final_results) %>%
+df_angle <- final_results %>%
   rowwise() %>%
   mutate(
     angle = {
@@ -616,14 +607,12 @@ df_angle <- filter(final_results) %>%
       
       cos_theta = sum(vec1 * v2) / (sqrt(sum(vec1^2)) * sqrt(sum(v2^2)))
       
-      acos(abs(cos_theta))  # <-- key change
+      acos(abs(cos_theta))
     },
     angle_norm = (angle / (pi / 2) ) * 90
   ) %>%
   ungroup() %>%
   dplyr::select(motif, x1, x2, angle, angle_norm, frequency, landscape)
-
-
 
 
 ggplot(df_angle, aes(x = as.factor(frequency),

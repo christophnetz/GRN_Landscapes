@@ -122,7 +122,7 @@ motifsPtoG <- list(
 )
 
 ### Determine local maxima of an adaptive landscape
-count_local_maxima <- function(z, x, y) {
+find_local_maxima <- function(z, x, y) {
   nrow_z <- nrow(z)
   ncol_z <- ncol(z)
   
@@ -147,7 +147,6 @@ count_local_maxima <- function(z, x, y) {
     y   = y[idx[, 2]],
     value = z[idx]
   )
-  
 }
 
 
@@ -310,7 +309,7 @@ noise_matrix <- outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x, y, frequency = my_freq, seed = my_seed)
 })
 
-maxima <- count_local_maxima(noise_matrix, x_coords, y_coords)
+maxima <- find_local_maxima(noise_matrix, x_coords, y_coords)
 
 maxima <- filter(maxima, row > 1, row < 500, col > 1, col < 500)
 
@@ -335,7 +334,7 @@ for (lan in 1:2) {
     gen_perlin(x, y, frequency = my_freq, seed = my_seed)
   })
   
-  maxima <- count_local_maxima(noise_matrix, x_coords, y_coords)
+  maxima <- find_local_maxima(noise_matrix, x_coords, y_coords)
   
   maxima <- filter(maxima, row > 1, row < 500, col > 1, col < 500)
   
@@ -371,7 +370,7 @@ noise_matrix <- outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x, y, frequency = freqs[1], seed = seeds[1])
 })
 
-maxima_simple <- count_local_maxima(noise_matrix, x_coords, y_coords)
+maxima_simple <- find_local_maxima(noise_matrix, x_coords, y_coords)
 maxima_simple <- filter(maxima_simple, row > 1, row < 500, col > 1, col < 500)
 maxima_simple$freq <- freqs[1]
 
@@ -383,7 +382,7 @@ noise_matrix <- outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x, y, frequency = freqs[2], seed = seeds[2])
 })
 
-maxima_complex <- count_local_maxima(noise_matrix, x_coords, y_coords)
+maxima_complex <- find_local_maxima(noise_matrix, x_coords, y_coords)
 maxima_complex <- filter(maxima_complex, row > 1, row < 500, col > 1, col < 500)
 maxima_complex$freq <- freqs[2]
 
@@ -509,7 +508,7 @@ for (id in landscape_ids) {
   }
 }
 # Combine into the final dataframe
-master_border_df <- dplyr::bind_rows(unlist(all_borders_list, recursive = FALSE))
+border_df <- dplyr::bind_rows(unlist(all_borders_list, recursive = FALSE))
 
 
 ggplot(noise_df_all, aes(x = x, y = y)) +
@@ -547,7 +546,7 @@ ggplot(noise_df_all, aes(x = x, y = y)) +
     size = 0.2,
     inherit.aes = FALSE
   ) +  geom_tile(
-    data = dplyr::select(dplyr::filter(master_border_df, motif == 6), -motif),
+    data = dplyr::select(dplyr::filter(border_df, motif == 6), -motif),
     aes(x = x1, y = x2),
     fill = "red",
     color = "red"
@@ -555,7 +554,7 @@ ggplot(noise_df_all, aes(x = x, y = y)) +
   new_scale_fill() +
   scale_colour_gradient(low = "white", high = "black") +
   geom_tile(
-    data = filter(master_border_df, motif %in% c(1, 2)),
+    data = filter(border_df, motif %in% c(1, 2)),
     aes(x = x1, y = x2),
     fill = "white",
     color = "white"
@@ -587,7 +586,7 @@ ggsave("fig3.png", height = 8, width = 13)
 # Supplementary figures: trace out analytical separatrices
 
 
-
+# Trace manifolds on a landscape 
 determine_manifolds <- function(j) {
   Sigma <- matrix(c(5, 0, 0, 5), nrow = 2)
   J_fun <- J_matrix[[j]]
@@ -894,15 +893,10 @@ for (fr in 1:2){
 restricted_df <- subset(manifolds_df, x >= 2 & x <= 10 &
                           y >= 2 & y <= 10)
 
-restricted_df <- filter(manifolds_df, x >= 2 & x <= 10 &
-                          y >= 2 & y <= 10)
-
-
 freq_plotted <- 0.1
 
 ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
   
-  # Background: Perlin noise (continuous fill)
   geom_raster(aes(fill = (z + 1) / 2)) +
   scale_fill_viridis(
     name = "Fitness",
@@ -942,7 +936,7 @@ ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
     inherit.aes = FALSE
   ) +
   scale_colour_gradient(low = "white", high = "black") +
-  geom_tile(data = filter(master_border_df, freq == freq_plotted), aes(x = x1, y = x2), fill = "white") +
+  geom_tile(data = filter(border_df, freq == freq_plotted), aes(x = x1, y = x2), fill = "white") +
   geom_path(
     data = filter(restricted_df, freq == freq_plotted),
     aes(x, y, group = branch_id),
@@ -971,7 +965,6 @@ freq_plotted <- 0.5
 
 ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
   
-  # Background: Perlin noise (continuous fill)
   geom_raster(aes(fill = (z + 1) / 2)) +
   scale_fill_viridis(
     name = "Fitness",
@@ -1011,7 +1004,7 @@ ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
     inherit.aes = FALSE
   ) +
   scale_colour_gradient(low = "white", high = "black") +
-  geom_tile(data = filter(master_border_df, freq == freq_plotted), aes(x = x1, y = x2), fill = "white") +
+  geom_tile(data = filter(border_df, freq == freq_plotted), aes(x = x1, y = x2), fill = "white") +
   geom_path(
     data = filter(restricted_df, freq == freq_plotted),
     aes(x, y, group = branch_id),

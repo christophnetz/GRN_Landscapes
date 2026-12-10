@@ -138,9 +138,6 @@ ell_df <- ellipse_df(
   J_matrix = J_matrix
 )
 
-label_motif <- function(value) {
-  paste("Motif", value)  
-}
 
 ### Sensitivity vectors
 
@@ -163,8 +160,6 @@ sensitivity <- sensitivity %>%
   ) %>%
   dplyr::select(-J) %>%
   ungroup()
-
-
 
 
 ggplot(ell_df, aes(ex, ey, group = interaction(motif, x, y))) +

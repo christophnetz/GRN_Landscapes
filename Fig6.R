@@ -17,7 +17,7 @@ library(cowplot)
 library(patchwork)
 
 
-### Gene regulatory motifs 1-6
+### Equilibrium states of gene regulatory motifs 1-6
 motif_1 <- function(a1, a2, g = 1, th = 5) {
   x1 <- a1 / g
   x2 <- a2 * (x1 / (th + x1)) / g
@@ -70,7 +70,7 @@ motifsGtoP <- list(
   motif_6  = motif_6
 )
 
-
+### Genotypes for equilibrium states of gene regulatory motifs 1-6
 motifPG_1 <- function(x1, x2, g = 1, th = 5) {
   a1 <- g * x1
   a2 <- (g * x2 * (th + x1)) / (x1)
@@ -207,6 +207,34 @@ J_matrix <- list(
   J6  = J6
 )
 
+### Determine local maxima of an adaptive landscape
+find_local_maxima <- function(z, x, y) {
+  nrow_z <- nrow(z)
+  ncol_z <- ncol(z)
+  
+  z_pad <- matrix(-Inf, nrow = nrow_z + 2, ncol = ncol_z + 2)
+  z_pad[2:(nrow_z + 1), 2:(ncol_z + 1)] <- z
+  
+  maxima <- matrix(FALSE, nrow = nrow_z, ncol = ncol_z)
+  
+  for (i in 2:(nrow_z + 1)) {
+    for (j in 2:(ncol_z + 1)) {
+      neighborhood <- z_pad[(i - 1):(i + 1), (j - 1):(j + 1)]
+      maxima[i - 1, j - 1] <- z_pad[i, j] == max(neighborhood)
+    }
+  }
+  
+  idx <- which(maxima, arr.ind = TRUE)
+  
+  data.frame(
+    row = idx[, 1],
+    col = idx[, 2],
+    x   = x[idx[, 1]],
+    y   = y[idx[, 2]],
+    value = z[idx]
+  )
+}
+
 
 ### Simulation parameters
 pop_size = 10000
@@ -214,12 +242,16 @@ G <- 2000
 mut_rate <- 0.05 
 mut_dist <- 0.05  
 
+Sigma <- mut_rate * matrix(c(2 * mut_dist, 0, 0, 2 * mut_dist), nrow = 2)
+
+motifs <- c(1, 5)
+nr_motifs <- length(motifs)
+
 replicates <- 1
-nr_motives <- 2
 interval <- 10
 samples_per_run <- G / interval
-length_df1 <- G * replicates * nr_motives
-length_df2 <- samples_per_run * replicates * nr_motives
+length_df1 <- G * replicates * nr_motifs
+length_df2 <- samples_per_run * replicates * nr_motifs
 results <- data.frame(
   motif   = numeric(length_df1),
   rep     = numeric(length_df1),
@@ -236,21 +268,12 @@ results2 <- data.frame(
   mean_x2 = numeric(length_df2),
   Gvar1   = numeric(length_df2),
   Gvar2   = numeric(length_df2),
-  Gcov    = numeric(length_df2),
-  Gvar1_  = numeric(length_df2),
-  Gvar2_  = numeric(length_df2),
-  Gcov_   = numeric(length_df2)
+  Gcov    = numeric(length_df2)
 )
 
 
-pop <- list()
-phenotypes <- list()
-fitness <- vector()
 
-
-
-### Fitness
-# base contributions
+### Fitness function
 fitness_fun <- function(a, b, beta = 100) {
   ea <- exp(beta * a)
   eb <- exp(beta * b)
@@ -260,7 +283,7 @@ fitness_fun <- function(a, b, beta = 100) {
 
 
 
-for (m in c(1, 5)) {
+for (m in motifs) {
   print(m)
   
   for (rep in 1:replicates) {
@@ -308,7 +331,6 @@ for (m in c(1, 5)) {
       
       parents <- cbind(m_inds, f_inds)
       
-      
       pop <- cbind(pop[cbind(parents[, 1], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 1], sample(3:4, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(3:4, nrow(pop), TRUE))])
       
       # Mutation
@@ -336,7 +358,7 @@ for (m in c(1, 5)) {
       output_data <- as.data.frame(do.call(rbind, phenotypes))
       names(output_data) <- c("x1", "x2")
       
-      results[(G) * (rep - 1) + (G) * (replicates) * (m - 1) + g, ] <- c(
+      results[(G) * (rep - 1) + (G) * (replicates) * (which(motifs==m) - 1) + g, ] <- c(
         m,
         rep,
         g,
@@ -379,15 +401,12 @@ for (m in c(1, 5)) {
         P <- cov(mean_parent)
         G_m <- 2 * B %*% P
         
-        results2[samples_per_run * (rep - 1) + samples_per_run * (replicates) * (m - 1) + floor(g/interval), ] <- c(
+        results2[samples_per_run * (rep - 1) + samples_per_run * (replicates) * (which(motifs==m) - 1) + floor(g/interval), ] <- c(
           m,
           rep,
           g,
           mean(output_data$x1),
           mean(output_data$x2),
-          var(output_data$x1),
-          var(output_data$x2),
-          cov(output_data$x1, output_data$x2),
           G_m[1,1],
           G_m[2,2],
           G_m[1,2]
@@ -400,7 +419,7 @@ for (m in c(1, 5)) {
 
 ###
 # Plot trajectories and G-matrices
-###
+
 # Plot A
 res <- 500
 x_coords <- seq(0, 15, length.out = res)
@@ -409,11 +428,11 @@ y_coords <- seq(0, 15, length.out = res)
 
 terrain <- fitness_fun(
   ((outer(x_coords, y_coords, function(x, y) {
-  gen_perlin(x - 0, y + 1.0, frequency = 0.05, seed = 44)
-}) + 1) / 2)^2, 
-((outer(x_coords, y_coords, function(x, y) {
-  gen_perlin(x - 1, y + 0.0, frequency = 0.05, seed = 44)
-}) + 1) / 2)^2)
+    gen_perlin(x - 0, y + 1.0, frequency = 0.05, seed = 44)
+  }) + 1) / 2)^2, 
+  ((outer(x_coords, y_coords, function(x, y) {
+    gen_perlin(x - 1, y + 0.0, frequency = 0.05, seed = 44)
+  }) + 1) / 2)^2)
 
 noise_df <- expand.grid(x = x_coords, y = y_coords)
 
@@ -422,7 +441,7 @@ noise_df$z <- as.vector(terrain)
 
 # Recreate matrix from data frame
 z_mat <- matrix(noise_df$z, nrow = res, ncol = res)
-maxima <- count_local_maxima(z_mat, x_coords, y_coords)
+maxima <- find_local_maxima(z_mat, x_coords, y_coords)
 
 dx <- diff(x_coords)[1]
 dy <- diff(y_coords)[1]
@@ -438,7 +457,7 @@ coord_to_index <- function(x, y) {
   c(ix, iy)
 }
 
-# Calculate path of steepest ascent
+# Function to calculate path of steepest ascent
 steepest_ascent <- function(x0,
                             y0,
                             step_size = 0.01,
@@ -468,7 +487,7 @@ steepest_ascent <- function(x0,
   path_df
 }
 
-
+# Calculate path of steepest ascent
 ascent_path <- steepest_ascent(4, 1)
 
 ### Plotting settings
@@ -483,12 +502,12 @@ common_theme <- theme_minimal() +
     panel.spacing.x = unit(3, "mm"),
     plot.margin = margin(5.5, 5.5, 5.5, 5.5)
   )
-###
 
+# Plot A
 p_A <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
   geom_raster() +
   geom_point(
-    data = filter(results, motif != 0, rep == 1, motif %in% c(1, 5)),
+    data = results, 
     aes(x = mean_x1, y = mean_x2, colour = time),
     size = 0.5,
     inherit.aes = FALSE
@@ -522,7 +541,6 @@ p_A <- ggplot(noise_df, aes(x = x, y = y, fill = z)) +
   labs(x = expression("Phenotype" ~ x[1]), y = expression("Phenotype" ~ x[2])) +
   common_theme + labs(tag = "A")
 
-p_A
 
 # Plot B
 cov_ellipse <- function(mu, Sigma, level = 0.95, n = 100) {
@@ -535,11 +553,10 @@ cov_ellipse <- function(mu, Sigma, level = 0.95, n = 100) {
 }
 
 
-ellipse_df <- results2 %>%
-  filter(motif > 0, time %% interval == 0) %>%
+G_matrices <- results2 %>%
   rowwise() %>%
   mutate(ellipse = list({
-    G_matrix <- matrix(c(Gvar1_, Gcov_, Gcov_, Gvar2_),
+    G_matrix <- matrix(c(Gvar1, Gcov, Gcov, Gvar2),
                        nrow = 2,
                        byrow = TRUE)
     
@@ -553,11 +570,8 @@ ellipse_df <- results2 %>%
 
 
 
-Sigma <- mut_rate/2 * matrix(c(2 * mut_dist, 0, 0, 2 * mut_dist), nrow = 2)
-
-
 data_for_M <- results %>%
-  filter(motif > 0, time %% interval == 0 | time == 1) %>%
+  filter(time %% interval == 0 | time == 1) %>%
   group_by(motif, rep, time) %>%
   summarise(x1 = first(mean_x1),
             x2 = first(mean_x2),
@@ -587,18 +601,18 @@ calculate_M_ellipses_df <- function(data, Sigma, level = 0.95) {
 
 M_matrices <- calculate_M_ellipses_df(data_for_M, 2*Sigma)
 
-p_B <- ggplot(filter(results, motif %in% c(1, 5), rep == 1),
-               aes(mean_x1, mean_x2, group = rep)) +
+p_B <- ggplot(results,
+              aes(mean_x1, mean_x2, group = rep)) +
   geom_path(linewidth = 0.3) +
   geom_path(
-    data = filter(M_matrices, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
+    data = filter(M_matrices, time %% 50 == 0 | time == 1),
     aes(ex, ey, group = interaction(rep, time)),
     colour = "#00BFC4",
     alpha = 0.5,
     inherit.aes = FALSE
   ) +
   geom_path(
-    data = filter(ellipse_df, rep == 1, motif %in% c(1, 5), time %% 50 == 0 | time == 1),
+    data = filter(G_matrices, time %% 50 == 0 | time == 1),
     aes(x, y, group = interaction(rep, time)),
     colour = "#F8766D",
     alpha = 0.5,
@@ -625,19 +639,13 @@ p_B <- ggplot(filter(results, motif %in% c(1, 5), rep == 1),
   labs(x = expression("Phenotype" ~ x[1]), y = expression("Phenotype" ~ x[2])) +
   common_theme + labs(tag = "B")
 
-p_B
-############
 
-matrix_data <- filter(results2, motif == 1 | motif == 5, rep == 1)
-matrix_data$Gvar1 <- matrix_data$Gvar1_
-matrix_data$Gvar2 <- matrix_data$Gvar2_
-matrix_data$Gcov <- matrix_data$Gcov_
+### M and G-matrix statistics
 
-matrix_data <- dplyr::select(matrix_data, -Gvar1_, -Gvar2_, -Gcov_)
-
-matrix_data <- matrix_data %>%
+matrix_results <- results2  %>%
   rowwise() %>%
   mutate(
+    # M-matrix
     Mvar1 = (J_matrix[[motif]](mean_x1, mean_x2, th = 5) %*% (Sigma) %*% t(J_matrix[[motif]](
       mean_x1, mean_x2, th = 5
     )))[1, 1],
@@ -648,42 +656,7 @@ matrix_data <- matrix_data %>%
       mean_x1, mean_x2, th = 5
     )))[1, 2],
     
-  )
-
-
-matrix_data_renamed <- matrix_data %>%
-  pivot_longer(
-    cols = c(Mvar1, Mvar2, Mcov, Gvar1, Gvar2, Gcov),
-    names_to = c("matrix", ".value"),
-    names_pattern = "([MG])(.*)"
-  )
-
-matrix_data_renamed <- matrix_data_renamed %>%
-  mutate(
-    disc = sqrt((var1 - var2)^2 + 4 * cov^2),
-    lambda_max = (var1 + var2 + disc) / 2,
-    lambda_min = (var1 + var2 - disc) / 2,
-    ecc = sqrt(1 - lambda_min / lambda_max)
-  )
-
-my_scale <- scale_color_discrete(name = NULL, labels = c("G-matrix", "M-matrix"))
-
-p_C1 <- ggplot(filter(matrix_data_renamed), aes(time, ecc, colour = matrix)) +
-  geom_line() + my_scale +
-  facet_wrap(~ motif, labeller = labeller(
-    motif = function(x)
-      paste("Motif", x)
-  )) + ylab("Eccentricity") + theme_minimal() + theme(
-    axis.title.x = element_blank(),
-    axis.text.x  = element_blank(),
-    axis.ticks.x = element_blank()
-  )
-
-
-matrix_results <- matrix_data  %>%
-  rowwise() %>%
-  mutate(
-    # Eccentricity
+    # Eccentricities
     M_ecc = sqrt(1 - ((
       Mvar1 + Mvar2 - sqrt((Mvar1 - Mvar2)^2 + 4 * Mcov^2)
     ) / 2) /
@@ -698,14 +671,33 @@ matrix_results <- matrix_data  %>%
         Gvar1 + Gvar2 + sqrt((Gvar1 - Gvar2)^2 + 4 * Gcov^2)
       ) / 2)),
     
-    # Major axis angle (radians)
+    # Major axis angle
     M_angle = ((0.5 * atan2(2 * Mcov, Mvar1 - Mvar2) * 180 / pi) + 180) %% 180,
     G_angle = (0.5 * atan2(2 * Gcov, Gvar1 - Gvar2) * 180 / pi) + 180 %% 180,
     
     # Angle difference (degrees)
-    angle_diff = abs(M_angle - G_angle) * 180 / pi
+    angle_diff = abs(M_angle - G_angle) * 180 / pi,
+    
+    # Generalized variance = determinant
+    G_gen_var = Gvar1 * Gvar2 - Gcov^2,
+    M_gen_var = (Mvar1 * Mvar2 - Mcov^2)
   ) %>%
   ungroup()
+
+my_scale <- scale_color_discrete(name = NULL, labels = c("G-matrix", "M-matrix"))
+
+p_C1 <- ggplot(matrix_results) +
+  geom_line(aes(time, G_ecc, colour = "G-matrix")) +
+  geom_line(aes(time, M_ecc, colour = "M-matrix")) +
+  my_scale +
+  facet_wrap(~ motif, labeller = labeller(
+    motif = function(x)
+      paste("Motif", x)
+  )) + ylab("Eccentricity") + theme_minimal() + theme(
+    axis.title.x = element_blank(),
+    axis.text.x  = element_blank(),
+    axis.ticks.x = element_blank()
+  )
 
 
 p_C2 <- ggplot(matrix_results) +
@@ -719,18 +711,6 @@ p_C2 <- ggplot(matrix_results) +
     axis.text.x  = element_blank(),
     axis.ticks.x = element_blank()
   ) + theme(strip.text = element_blank())
-
-
-matrix_results <- matrix_results %>%
-  mutate(
-    # generalized variance = determinant
-    G_gen_var = Gvar1 * Gvar2 - Gcov^2,
-    M_gen_var = (Mvar1 * Mvar2 - Mcov^2)
-  )
-
-matrix_results <- matrix_results %>%
-  mutate(G_total_var = Gvar1 + Gvar2,
-         M_total_var = 0.001 * (Mvar1 + Mvar2))
 
 p_C3 <- ggplot(matrix_results) +
   geom_line(aes(time, G_gen_var, colour = "G-matrix")) +
@@ -765,5 +745,4 @@ combined_patchwork <- (left_column | right_column) +
 
 combined_patchwork
 
-ggsave("fig6_new.png", width = 8.3, height = 4.65, dpi=300)
-
+ggsave("fig6.png", width = 8.3, height = 4.65, dpi=300)

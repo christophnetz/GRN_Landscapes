@@ -26,7 +26,7 @@ Gmat3 <- 5 * matrix(c(0.33333, -0.26666, -0.26666, 0.33333), nrow = 2)
 G_matrices <- array(c(Gmat1, Gmat2, Gmat3), dim = c(2, 2, 3))
 
 ### Determine local maxima of an adaptive landscape
-count_local_maxima <- function(z, x, y) {
+find_local_maxima <- function(z, x, y) {
   nrow_z <- nrow(z)
   ncol_z <- ncol(z)
   
@@ -66,6 +66,7 @@ nr_replicates <- 10
 
 ### Simulation function
 run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
+  
   # Determine genotype from phenotypic origin, evenly split across two alleles per locus
   genotype <- rep(c(x1, x2) %*% solve(t(G_matrices[, , m])), each = 2) / 2
   
@@ -201,7 +202,7 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
 
 
 
-# Simulation loop
+# Simulation screen
 all_results <- list()
 k <- 1
 
@@ -221,7 +222,7 @@ adaptive_landscape <- outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x, y, frequency = my_freq, seed = my_seed)
 })
 
-maxima <- count_local_maxima(adaptive_landscape, x_coords, y_coords)
+maxima <- find_local_maxima(adaptive_landscape, x_coords, y_coords)
 maxima <- dplyr::filter(maxima, row > 1, row < 500, col > 1, col < 500)
 
 # Boxes around maxima for stopping condition
@@ -302,7 +303,7 @@ processed_results$n <- processed_results$n / nr_replicates
 data <- dplyr::select(final_results, motif, rep, x1, x2, peak_reached2)
 
 extract_pixel_borders <- function(landscape_data, res = 200) {
-  # 1. Fit SVM
+  # Fit SVM
   landscape_data$peak_reached <- as.factor(landscape_data$peak_reached)
   svm_model <- svm(
     peak_reached ~ x1 + x2,
@@ -315,7 +316,7 @@ extract_pixel_borders <- function(landscape_data, res = 200) {
   
   print(svm_model$tot.accuracy)
   
-  # 2. Create high-res grid
+  # Create high-res grid
   x1_range <- seq(min(landscape_data$x1),
                   max(landscape_data$x1),
                   length.out = res)
@@ -324,11 +325,11 @@ extract_pixel_borders <- function(landscape_data, res = 200) {
                   length.out = res)
   grid_points <- expand.grid(x1 = x1_range, x2 = x2_range)
   
-  # 3. Predict and reshape to matrix
+  # Predict and reshape to matrix
   grid_points$peak_num <- as.numeric(predict(svm_model, grid_points))
   grid_mat <- matrix(grid_points$peak_num, nrow = res, ncol = res)
   
-  # 4. Shift-and-Compare Logic (Edge Detection)
+  # Shift-and-Compare Logic (Edge Detection)
   # Check horizontal differences
   diff_h <- grid_mat[-1, ] != grid_mat[-res, ]
   # Check vertical differences
@@ -339,7 +340,7 @@ extract_pixel_borders <- function(landscape_data, res = 200) {
   borders[-res, ] <- borders[-res, ] | diff_h
   borders[, -res] <- borders[, -res] | diff_v
   
-  # 5. Extract coordinates of the 'TRUE' border pixels
+  # Extract coordinates of the 'TRUE' border pixels
   border_indices <- which(borders, arr.ind = TRUE)
   
   if (nrow(border_indices) == 0)
@@ -367,92 +368,20 @@ for (id in landscape_ids) {
 }
 
 # Combine into the final dataframe
-master_border_df <- do.call(rbind, all_borders_list)
+border_df <- do.call(rbind, all_borders_list)
 
 
 ### Generate plots for the three motifs (here G-matrices)
-selected_motif = 2
-
-plot_motif3 <- ggplot(AL_df, aes(x = x, y = y)) +
-  
-  # --- Background: Perlin noise (continuous fill)
-  geom_raster(aes(fill = (z + 1) / 2)) +
-  scale_fill_viridis(
-    name = "Fitness",
-    option = "viridis",
-    direction = 1,
-    #guide = "none"
-  ) +
-  
-  # --- Overlay: domain borders only (discrete fill)
-  geom_segment(
-    data = dplyr::filter(final_results, motif == selected_motif),
-    aes(
-      x = x1,
-      y = x2,
-      xend = x1_final,
-      yend = x2_final
-    ),
-    arrow = arrow(length = unit(0.05, "cm")),
-    color = "orange",
-    linewidth = 0.1,
-    inherit.aes = FALSE
-  ) +
-  geom_point(
-    data = dplyr::filter(final_results, motif == selected_motif),
-    aes(x = x1_final, y = x2_final),
-    color = "red",
-    size = 1,
-    shape = 4,
-    inherit.aes = FALSE
-  ) +
-  new_scale_fill() +
-  geom_point(
-    data = dplyr::filter(processed_results, motif == selected_motif),
-    aes(x = x1, y = x2, color = n),
-    size = 0.2,
-    inherit.aes = FALSE
-  ) +
-  scale_colour_gradient(low = "white", high = "black") +
-  geom_tile(
-    data = dplyr::filter(master_border_df, motif == selected_motif),
-    aes(x = x1, y = x2),
-    fill = "white"
-  ) +
-  geom_tile(
-    data = dplyr::filter(master_border_df, motif == 1),
-    aes(x = x1, y = x2),
-    fill = "red"
-  ) +
-  
-  coord_equal(xlim = c(0, 10),
-              ylim = c(0, 7),
-              clip = "on") +
-  
-  #facet_wrap(~ motif,ncol = 2, nrow = 2) +
-  theme_minimal() +
-  theme(strip.text = element_blank()) +
-  labs(
-    title = "",
-    color = "Max freq.",
-    x = expression("Phenotype" ~ x[1]),
-    y = expression("Phenotype" ~ x[2])
-  )
-
-##### Or, as a function: 
 plot_motif <- function(motif_id) {
   
   ggplot(AL_df, aes(x = x, y = y)) +
     
-    # --- Background: Perlin noise
     geom_raster(aes(fill = (z + 1) / 2)) +
     scale_fill_viridis(
       name = "Fitness",
       option = "viridis",
       direction = 1
     ) +
-    
-    # --- Overlay: domain borders
     geom_segment(
       data = dplyr::filter(final_results, motif == motif_id),
       aes(
@@ -487,13 +416,13 @@ plot_motif <- function(motif_id) {
     scale_colour_gradient(low = "white", high = "black") +
     
     geom_tile(
-      data = dplyr::filter(master_border_df, motif == motif_id),
+      data = dplyr::filter(border_df, motif == motif_id),
       aes(x = x1, y = x2),
       fill = "white"
     ) +
     
     geom_tile(
-      data = dplyr::filter(master_border_df, motif == 1),
+      data = dplyr::filter(border_df, motif == 1),
       aes(x = x1, y = x2),
       fill = "red"
     ) +
@@ -505,22 +434,27 @@ plot_motif <- function(motif_id) {
     ) +
     
     theme_minimal() +
-    theme(strip.text = element_blank()) +
+    theme(strip.text = element_blank(), legend.position = "none",
+          plot.margin = margin( t = 25, r = 0, b = 0, l = 0
+          )) +
     labs(
-      title = paste("Motif", motif_id),
+      title = "",
       color = "Max freq.",
       x = expression("Phenotype" ~ x[1]),
       y = expression("Phenotype" ~ x[2])
-    )
+    )+
+    theme(legend.position = "none",
+            plot.margin = margin(
+              t = 25,
+              r = 0,
+              b = 0,
+              l = 0
+            ))
 }
 
 motif_plots <- lapply(1:3, plot_motif)
 
 names(motif_plots) <- paste0("motif", 1:3)
-
-motif_plots$motif1
-motif_plots$motif2
-motif_plots$motif3
 
 
 ###
@@ -534,6 +468,7 @@ mut_dist <- 0.05 # Mutations standard deviation
 
 # Simulation function with time series output
 run_rep_trajectories <- function(rep_id, m, x1, x2, my_freq, my_seed) {
+  
   # Determine genotype from phenotypic origin, evenly split across two alleles per locus
   genotype <- rep(c(x1, x2) %*% solve(t(G_matrices[, , m])), each = 2) / 2
   
@@ -647,6 +582,9 @@ adaptive_landscape <- outer(x_coords, y_coords, function(x, y) {
   exp(-((x - 5.5)^2 + (y - 5.5)^2) / (2 * 3^2))
 })
 
+maxima <- find_local_maxima(adaptive_landscape, x_coords, y_coords)
+
+
 
 plan(multisession)   # works on Windows/Mac/Linux
 options(future.rng.onMisuse = "error")
@@ -674,7 +612,6 @@ AL_df2$z <- as.vector(adaptive_landscape)
 
 plot1 <- ggplot(AL_df2, aes(x = x, y = y)) +
   
-  # --- Background: Adaptive landscape (continuous fill)
   geom_raster(aes(fill = z)) +
   scale_fill_viridis(name = "Fitness",
                      option = "viridis",
@@ -710,39 +647,20 @@ plot1 <- ggplot(AL_df2, aes(x = x, y = y)) +
   )
 plot1
 
+
+
 ### Combine plots
-plot_motif1 <- plot_motif1 + theme(legend.position = "right")
 # Extract legend
-legend <- get_legend(plot_motif1)
-plot_motif1 <- plot_motif1 + theme(legend.position = "none",
-                                   plot.margin = margin(
-                                     t = 25,
-                                     r = 0,
-                                     b = 0,
-                                     l = 0
-                                   ))
-plot_motif2 <- plot_motif2 + theme(legend.position = "none",
-                                   plot.margin = margin(
-                                     t = 25,
-                                     r = 0,
-                                     b = 0,
-                                     l = 0
-                                   ))
-plot_motif3 <- plot_motif3 + theme(legend.position = "none",
-                                   plot.margin = margin(
-                                     t = 25,
-                                     r = 0,
-                                     b = 0,
-                                     l = 0
-                                   ))
+legend <- get_legend(motif_plots$motif1 + theme(legend.position = "right"))
+
 
 plot1 <- plot1 + guides(fill = "none")
 
 grid <- plot_grid(
   plot1,
-  plot_motif1,
-  plot_motif2,
-  plot_motif3,
+  motif_plots$motif1,
+  motif_plots$motif2,
+  motif_plots$motif3,
   ncol = 2,
   labels = c("A", "B", "C", "D")
 )
