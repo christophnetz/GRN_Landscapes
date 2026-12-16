@@ -2,6 +2,15 @@
 ###   Script for Figure 4&5: Developmental bias and adaptive landscapes of different complexity   ###
 #####################################################################################################
 
+'# 
+We here systematically determine the frequency, with which developmental bias induced by 
+gene regulatory motifs affects evolutionary outcomes in dependence of ruggedness.
+For this purpose, we let populations with different motifs evolve on a sample of randomly 
+generated adaptive landscapes of different ruggedness (fig. 4). For each simulation,
+we further determine the alignment of evolutionary divergene and the leading eigenvector
+of the M-matrix (fig. 5).
+'#
+
 library(tidyverse)
 library(deSolve)
 library(Rlab)
@@ -76,12 +85,14 @@ motifsGtoP <- list(
 motifPG_1 <- function(x1, x2, g = 1, th = 5) {
   a1 <- g * x1
   a2 <- (g * x2 * (th + x1)) / (x1)
+  
   return(c(a1, a2))
 }
 
 motifPG_2 <- function(x1, x2, g = 1, th = 5) {
   a1 <- g * x1
   a2 <- (g * x2) / (1 - (x1 / (th + x1)))
+  
   return(c(a1, a2))
 }
 
@@ -95,18 +106,21 @@ motifPG_3 <- function(x1, x2, g = 1, th = 5) {
 motifPG_4 <- function(x1, x2, g = 1, th = 5) {
   a1 <- (g * x1 * (th + x2)) / (th)
   a2 <- (g * x2 * (th + x1)) / (th)
+  
   return(c(a1, a2))
 }
 
 motifPG_5 <- function(x1, x2, g = 1, th = 5) {
   a1 <- (g * x1 * (th + x2)) / (x2)
   a2 <- (g * x2 * (th + x1)) / (x1)
+  
   return(c(a1, a2))
 }
 
 motifPG_6 <- function(x1, x2, g = 1, th = 5) {
   a1 <- x1 * g
   a2 <- x2 * g
+  
   return(c(a1, a2))
 }
 
@@ -167,7 +181,7 @@ run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
   phenotypes <- replicate(pop_size, c(x1, x2), simplify = FALSE)
   
   # Read out intial fitness from adaptive landscape
-  # Offsets 0.5 serve to avoid edge effects 
+  # Offsets 0.5 serve to avoid edge effects on randomly sampled landscapes
   fitness <-   rep((gen_perlin(
     x = x1 + 0.5,
     y = x2 + 0.5,
@@ -186,12 +200,12 @@ run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
     
   )
   
+  prev_mean_equil <- F
   
-  # generation loop
+  # Generation loop
   for (g in 1:G) {
     
-    
-    #sample parents in a weighted lottery
+    # Sample parents in a weighted lottery, first half of the population is male, second half is female
     m_inds <- sample(1:(pop_size/2),
                      size = pop_size,
                      replace = TRUE,
@@ -205,7 +219,7 @@ run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
     
     parents <- cbind(m_inds, f_inds)
     
-    
+    # Create new population
     pop <- cbind(
       pop[cbind(parents[,1], sample(1:2, nrow(pop), TRUE))],
       pop[cbind(parents[,2], sample(1:2, nrow(pop), TRUE))],
@@ -214,18 +228,20 @@ run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
     )
     
     # Mutation
-    mutations <- rbern(pop_size * 4, mut_rate/2)
+    mutations <- rbern(pop_size * 4, mut_rate/2) # Number of mutations across population
     mut_indices <- which(as.logical(mutations)) - 1
     
-    ind <- floor(mut_indices / 4) + 1
-    loc <- (mut_indices %% 4) + 1
+    ind <- floor(mut_indices / 4) + 1 # Ind. that is targeted
+    loc <- (mut_indices %% 4) + 1     # Allele that is targeted
     
-    temp_pop <- pop
+    temp_pop <- pop # Temporary pop to prevent negative phenotypes
     
-    pop[cbind(ind, loc)] <- pmax(0.0, pop[cbind(ind, loc)] + rnorm(length(ind), mean = 0, sd = mut_dist))
+    pop[cbind(ind, loc)] <- pmax(0.0, pop[cbind(ind, loc)] + rnorm(length(ind), mean = 0, sd = mut_dist)) # Add mutations
     
+    # Calculate phenotypes
     phenotypes <- Map(motifsGtoP[[m]], pop[,1] + pop[,2], pop[,3] + pop[,4])
     
+    # For motif 5, check if any individuals have negative phenotypes, undo mutations for these
     if(m==5){
       neg_inds <- which(sapply(phenotypes, function(x) any(x < 0)))
       pop[neg_inds, ] <- temp_pop[neg_inds, ]
@@ -234,26 +250,31 @@ run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
     
     P <- do.call(rbind, phenotypes)
     
-    trait1 <- P[,1]
-    trait2 <- P[,2]
-    
-    fitness <- ((gen_perlin(trait1, trait2, frequency = my_freq, seed = my_seed) + 1) / 2)
+    # Determine fitness
+    fitness <- ((gen_perlin(P[,1], P[,2], frequency = my_freq, seed = my_seed) + 1) / 2)
     
     
     
-    #Conditional stopping
+    # Check if equilibrium has been reached
     if (g %% 10 == 0) {
       df <- as.data.frame(do.call(rbind, phenotypes))
       names(df) <- c("x1", "x2")
       
+      
       condition <-   sapply(seq_len(nrow(maxima_)), function(i) {
-        sum(
-          dplyr::between(df$x1, maxima_$xmin[i], maxima_$xmax[i]) &
-            dplyr::between(df$x2, maxima_$ymin[i], maxima_$ymax[i])
-        ) >= threshold
+        
+        dplyr::between(mean(df$x1), maxima_$xmin[i], maxima_$xmax[i]) &
+          dplyr::between(mean(df$x2), maxima_$ymin[i], maxima_$ymax[i])
+        
       })
       
+      mean_equil <- F
+      
       if (any(condition)) {
+        mean_equil <- T
+      }
+      
+      if(mean_equil & prev_mean_equil){
         results <- bind_rows(results,
                              tibble(
                                x1 = x1, 
@@ -262,13 +283,14 @@ run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
                                time    = g,
                                mean_X1 = mean(df$x1),
                                mean_X2 = mean(df$x2)
-                               
                              ))
-        
         break
       }
+      
+      prev_mean_equil <- mean_equil
+      
     }
-    # Final stop
+    # Generate output at the end of the simulation
     if (g == G) {
       df <- as.data.frame(do.call(rbind, phenotypes))
       names(df) <- c("x1", "x2")
@@ -289,49 +311,50 @@ run_rep <- function(m, x1, x2, my_freq, my_seed, maxima_) {
 }
 
 
-# Simulation loop
-all_results <- list()
-k <- 1
-my_frequencies <- c(0.3, 0.6, 1.2, 1.8)
+# Simulation screen
+all_results <- list() # Results storage
+k <- 1                # Counter
+my_frequencies <- c(0.3, 0.6, 1.2, 1.8) # Frequencies to be explored
+my_frequencies <- c(0.3, 0.6) # Frequencies to be explored
 
-
-
+# Parallel-threaded loop
+# (this may take a couple of min., 
+#  in case process is interrupted, a session restart may be required to refresh threads)
 plan(multisession)  
 options(future.rng.onMisuse = "error")
-t0<-Sys.time()
 
 for (freq in my_frequencies) {
   for (lan in 1:20) {
     print(lan)
-    my_seed <- sample(1:10000, 1) # random landscape / seed
     
+    # Perlin noise generation
+    my_seed <- sample(1:10000, 1) # random landscape / seed
+    print(my_seed)
     res <- 1000 
-    x_coords <- seq(0.5, 30.5, length.out = res) # shifted grid to avoid lattice effects from perlin noise
+    x_coords <- seq(0.5, 30.5, length.out = res) # Shifted grid to avoid lattice effects from perlin noise
     y_coords <- seq(0.5, 30.5, length.out = res)
     noise_matrix <- outer(x_coords, y_coords, function(x, y) {
       gen_perlin(x, y, frequency = freq, seed = my_seed)
     })
     
-    # determine local maxima
+    # Determine local maxima
     maxima <- find_local_maxima(noise_matrix, x_coords, y_coords)
     
-    #zone within which pop has to cross threshold
-    zone <- 0.1
+    # Boxes around maxima for stopping condition
     maxima_ <- data.frame(
-      xmin = maxima$x - zone,
-      xmax = maxima$x + zone,
-      ymin = maxima$y - zone,
-      ymax = maxima$y + zone
+      xmin = maxima$x - 0.1,
+      xmax = maxima$x + 0.1,
+      ymin = maxima$y - 0.1,
+      ymax = maxima$y + 0.1
     )
     
-    # grid screen
+    # Grid screen
     targets1 <- rep(seq(2, 10, length.out= 9), 9) #41
     targets2 <- rep(seq(2, 10, length.out= 9), each = 9) #41
     
-    
-    for (m in 1:6) {
-      print(Sys.time() - t0)
-      t0<-Sys.time()
+    # Loop over gene regulatory motifs
+    for (m in 1:length(motifsPtoG)) {
+      
       df_list <- future_lapply(seq_along(targets1), function(i_)
         run_rep(m, targets1[i_], targets2[i_], freq, my_seed, maxima_), future.seed = TRUE)
       
@@ -349,12 +372,9 @@ Sys.time()
 
 final_results <- do.call(rbind, all_results)
 
-cleaned <- final_results %>%
-  group_by(frequency, landscape, motif, x1, x2) %>%
-  slice(1) %>%      # keep only the first row per group
-  ungroup()
 
-wide <- cleaned %>%
+# Switch from long to wide for motif column
+final_results_wide <- final_results %>%
   distinct(frequency, landscape, motif, x1, x2, peak_reached) %>%
   pivot_wider(
     names_from = motif,
@@ -362,12 +382,12 @@ wide <- cleaned %>%
     names_prefix = "motif"
   )
 
-wide2 <- wide %>% filter(motif1 != 0, motif6 != 0, motif2!=0, motif3!=0, motif4!=0, motif5!=0)
 
+# Extract motif col names
+motif_cols <- grep("^motif", names(final_results_wide), value = TRUE)
 
-motif_cols <- grep("^motif", names(wide), value = TRUE)
-
-pairwise_by_landscape <- wide2 %>%
+# Calculate proportion of same outcomes per frequency, landscape and pairwise motif comparison
+pairwise_by_landscape <- final_results_wide %>%
   group_by(frequency, landscape) %>%
   group_modify(~ {
     map_dfr(
@@ -377,7 +397,8 @@ pairwise_by_landscape <- wide2 %>%
         m2 <- cols[2]
         
         .x %>%
-          filter(!is.na(.data[[m1]]), !is.na(.data[[m2]])) %>%
+          filter(!is.na(.data[[m1]]),  .data[[m1]] != 0,
+                 !is.na(.data[[m2]]),  .data[[m2]] != 0) %>%
           summarise(
             motif_1 = m1,
             motif_2 = m2,
@@ -390,7 +411,7 @@ pairwise_by_landscape <- wide2 %>%
   }) %>%
   ungroup()
 
-
+# Plot proportion of identical outcomes of the 5 GRNs compared to motif 6
 p1 <- ggplot(filter(pairwise_by_landscape, motif_2 == "motif6" ), aes(x = as.factor(frequency),
                                                                       y = 1 - prop_same,
                                                                       color = motif_1)) +
@@ -401,31 +422,16 @@ p1 <- ggplot(filter(pairwise_by_landscape, motif_2 == "motif6" ), aes(x = as.fac
   labs(x = "Landscape complexity",
        y = "Outcome mismatch with motif 6")+theme_bw()
 
-### # Network comparison, star
+### Network comparison, star
 
-library(dplyr)
-library(purrr)
-
-motif_cols <- grep("^motif", names(wide2), value = TRUE)
-
-pairwise_results <- map_dfr(
-  combn(motif_cols, 2, simplify = FALSE),
-  function(cols) {
-    m1 <- cols[1]
-    m2 <- cols[2]
-    
-    wide %>%
-      filter(!is.na(.data[[m1]]), !is.na(.data[[m2]])) %>%
-      summarise(
-        motif_1 = m1,
-        motif_2 = m2,
-        n_same  = sum(.data[[m1]] == .data[[m2]]),
-        n_total = n(),
-        prop_same = n_same / n_total
-      )
-  }
-)
-
+# Average over frequencies and landscapes
+pairwise_results <- pairwise_by_landscape %>%
+  group_by(motif_1, motif_2)%>%
+  summarise(
+    n_same_sum = sum(n_same),
+    n_total_sum = sum(n_total),
+    prop_same = n_same_sum / n_total_sum
+  )
 
 
 graph <- graph_from_data_frame(
@@ -441,18 +447,19 @@ layout <- layout %>%
     r = sqrt(x^2 + y^2),          # distance from center
     dx = x / r,                   # outward direction (unit vector)
     dy = y / r,
-    offset = 0.1,                # how far to shift outward
+    offset = 0.1,                 # how far to shift outward
     x_label = x + offset * dx,    # node position + outward shift
     y_label = y + offset * dy
   )
-
 
 # Adjust labels as appropriate
 layout$x_label[1] <- layout$x_label[1] + 0.15
 layout$y_label[1] <- layout$y_label[1] + 0.1
 
+layout$x_label[2] <- layout$x_label[2] - 0.15
 layout$y_label[2] <- layout$y_label[2] - 0.15
 
+layout$x_label[3] <- layout$x_label[3] + 0.05
 layout$y_label[3] <- layout$y_label[3] + 0.05
 
 layout$x_label[4] <- layout$x_label[4] - 0.2
@@ -595,7 +602,6 @@ final_results <- final_results %>%
   )
 
 # Angles
-
 df_angle <- final_results %>%
   rowwise() %>%
   mutate(
@@ -632,6 +638,5 @@ ggplot(df_angle, aes(x = as.factor(frequency),
 
 
 ggsave("fig5.png", width = 8, height = 5,  bg = "white", dpi = 600)
-
 
 

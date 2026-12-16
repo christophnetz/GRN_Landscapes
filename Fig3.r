@@ -2,7 +2,15 @@
 ###   Script for Figure 3: Evolutionary simulations with GRNs and nonlinear Genotype-Phenotype maps   ###
 #########################################################################################################
 
-# The same data are used to generate figures S1 and S2
+'# 
+We here simulate evolution on adaptive landscapes of two different levels of ruggedness
+under nonlinear genotype-phenotype maps induced by gene regulatory motifs. 
+The boundaries of the basins of attraction are determined using support-vector machines (fig. 3).
+We further show that these boundaries can be accurately calculated, if we determine
+vector fields using the Lande equation, and assuming that
+the M-matrix is proportional to the G-matrix (figs. S1&S2).
+'#
+
 
 library(tidyverse)
 library(deSolve)
@@ -17,7 +25,7 @@ library(ggnewscale)
 library(e1071)
 
 
-### Gene regulatory motifs
+### Equilibrium states of gene regulatory motifs 1-6
 motif_1 <- function(a1, a2, g = 1, th = 5) {
   x1 <- a1 / g
   x2 <- a2 * (x1 / (th + x1)) / g
@@ -74,16 +82,18 @@ motifsGtoP <- list(
   motif_6  = motif_6
 )
 
-
+### Genotypes for equilibrium states of gene regulatory motifs 1-6
 motifPG_1 <- function(x1, x2, g = 1, th = 5) {
   a1 <- g * x1
   a2 <- (g * x2 * (th + x1)) / (x1)
+  
   return(c(a1, a2))
 }
 
 motifPG_2 <- function(x1, x2, g = 1, th = 5) {
   a1 <- g * x1
   a2 <- (g * x2) / (1 - (x1 / (th + x1)))
+  
   return(c(a1, a2))
 }
 
@@ -103,12 +113,14 @@ motifPG_4 <- function(x1, x2, g = 1, th = 5) {
 motifPG_5 <- function(x1, x2, g = 1, th = 5) {
   a1 <- (g * x1 * (th + x2)) / (x2)
   a2 <- (g * x2 * (th + x1)) / (x1)
+  
   return(c(a1, a2))
 }
 
 motifPG_6 <- function(x1, x2, g = 1, th = 5) {
   a1 <- x1 * g
   a2 <- x2 * g
+  
   return(c(a1, a2))
 }
 
@@ -156,6 +168,7 @@ G <- 10000       # Number of generations
 mut_rate <- 0.05 # Mutation rate
 mut_dist <- 0.05 # Mutations standard deviation
 threshold <- 500 # Stopping threshold
+nr_replicates <- 10
 
 # Simulation function
 run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
@@ -208,7 +221,6 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
     
     parents <- cbind(m_inds, f_inds)
     
-    
     pop <- cbind(pop[cbind(parents[, 1], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 1], sample(3:4, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(3:4, nrow(pop), TRUE))])
     
     # Mutation
@@ -223,15 +235,12 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
     phenotypes <- Map(motifsGtoP[[m]], pop[, 1] + pop[, 2], pop[, 3] + pop[, 4])
     P <- do.call(rbind, phenotypes)
     
-    trait1 <- P[, 1]
-    trait2 <- P[, 2]
-    
     # Determine fitness
     fitness <- ((
-      gen_perlin(trait1, trait2, frequency = my_freq, seed = my_seed) + 1
+      gen_perlin(P[, 1], P[, 2], frequency = my_freq, seed = my_seed) + 1
     ) / 2)
     
-    
+    # Check if equilibrium has been reached
     if (g %% 10 == 0) {
       df <- as.data.frame(do.call(rbind, phenotypes))
       names(df) <- c("x1", "x2")
@@ -262,7 +271,7 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
         break
       }
     }
-    
+    # Generate output at the end of the simulation
     if (g == G) {
       df <- as.data.frame(do.call(rbind, phenotypes))
       names(df) <- c("x1", "x2")
@@ -289,66 +298,55 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
 
 
 
-# Simulation loop
+### Simulation screen
 
-
-# Populations initialized in a grid of phenotype
+# Populations initialized in a grid of phenotypes
 targets1 <- rep(seq(2, 10, length.out = 41), each = 41)
 targets2 <- rep(seq(2, 10, length.out = 41), 41)
-targets1 <- rep(seq(2, 10, length.out = 21), each = 21)
-targets2 <- rep(seq(2, 10, length.out = 21), 21)
 
-freqs <- c(0.1, 0.5)
-seeds <- c(1241, 1245)
-
-res <- 500 # Resolution (100x100)
+# Perlin noise parameters
+freqs <- c(0.1, 0.5)   # Frequencies
+seeds <- c(1241, 1245) # Seeds
+res <- 500             # Resolution
 
 x_coords <- seq(0, 15, length.out = res)
 y_coords <- seq(0, 15, length.out = res)
-noise_matrix <- outer(x_coords, y_coords, function(x, y) {
-  gen_perlin(x, y, frequency = my_freq, seed = my_seed)
-})
-
-maxima <- find_local_maxima(noise_matrix, x_coords, y_coords)
-
-maxima <- filter(maxima, row > 1, row < 500, col > 1, col < 500)
 
 
-maxima_ <- data.frame(
-  xmin = maxima$x - 0.1,
-  xmax = maxima$x + 0.1,
-  ymin = maxima$y - 0.1,
-  ymax = maxima$y + 0.1
-)
 
+all_results <- list() # Results storage
+k <- 1                # Counter
 
-all_results <- list()
-k <- 1
-
+# Parallel-threaded loop
+# (this may take a couple of min., 
+#  in case process is interrupted, a session restart may be required to refresh threads)
 plan(multisession)   # works on Windows/Mac/Linux
 options(future.rng.onMisuse = "error")
-for (lan in 1:2) {
+for (lan in 1:length(freqs)) {
+  
   my_freq <- freqs[lan]
   my_seed <- seeds[lan]
   noise_matrix <- outer(x_coords, y_coords, function(x, y) {
     gen_perlin(x, y, frequency = my_freq, seed = my_seed)
   })
   
+  # Find local maxima, filter out borders
   maxima <- find_local_maxima(noise_matrix, x_coords, y_coords)
-  
   maxima <- filter(maxima, row > 1, row < 500, col > 1, col < 500)
   
-  
+  # Boxes around maxima for stopping condition
   maxima_ <- data.frame(
     xmin = maxima$x - 0.1,
     xmax = maxima$x + 0.1,
     ymin = maxima$y - 0.1,
     ymax = maxima$y + 0.1
   )
-  for (m in c(1, 2, 3, 4, 5, 6)) {
+  
+  # Loop over gene regulatory motifs
+  for (m in 1:length(motifsPtoG)) {
     print(paste0("motif: ", m))
     
-    for (repl_ in 1:1) {
+    for (repl_ in 1:nr_replicates) {
       df_list <- future_lapply(seq_along(targets1), function(i_)
         run_rep(repl_, m, targets1[i_], targets2[i_], my_freq, my_seed, maxima_), future.seed = TRUE)
       results_ <- do.call(rbind, df_list)
@@ -360,12 +358,9 @@ for (lan in 1:2) {
 }
 
 
-Sys.time()
-
-
 final_results <- do.call(rbind, all_results)
 
-# Convert matrix to data frame
+# Convert first adaptive landscape matrix to data frame
 noise_matrix <- outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x, y, frequency = freqs[1], seed = seeds[1])
 })
@@ -378,6 +373,7 @@ noise_df_simple <- expand.grid(x = x_coords, y = y_coords)
 noise_df_simple$z <- as.vector(noise_matrix)
 noise_df_simple$freq <- freqs[1]
 
+# Convert second adaptive landscape matrix to data frame
 noise_matrix <- outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x, y, frequency = freqs[2], seed = seeds[2])
 })
@@ -390,6 +386,7 @@ noise_df_complex <- expand.grid(x = x_coords, y = y_coords)
 noise_df_complex$z <- as.vector(noise_matrix)
 noise_df_complex$freq <- freqs[2]
 
+# Collect in one dataframe
 maxima <- rbind(maxima_simple, maxima_complex)
 noise_df_all <- rbind(noise_df_simple, noise_df_complex)
 
@@ -400,6 +397,7 @@ final_results$x1_final <- NA
 final_results$x2_final <- NA
 final_results$peak_reached2 <- NA
 
+# Add closest maximum
 for (i in seq_len(nrow(final_results))) {
   f <- final_results$freq[i]
   maxima_filtered <- filter(maxima, freq == f)
@@ -419,45 +417,45 @@ for (i in seq_len(nrow(final_results))) {
 # which haven't reached?
 dplyr::filter(final_results, time == 10000) %>% View()
 
-# distances from optimum assigned
+# Distances from optimum assigned
 final_results %>% mutate(distance = sqrt((mean_X1 - x1_final)^2 + (mean_X2 - x2_final)^2)) %>%
   arrange(desc(distance)) %>% View()
 
 
-# determine frequency of most common outcome
-processed_results <- final_results %>%
+# Determine frequency of most common outcome
+prop_results <- final_results %>%
   dplyr::count(motif, freq, x1, x2, peak_reached2) %>%
   group_by(motif, freq, x1, x2) %>%
   slice_max(n, n = 1, with_ties = FALSE) %>%
   ungroup()
 
-processed_results$n <- processed_results$n / 10
+prop_results$n <- prop_results$n / 10
 
 
 ### SVM border inference
 data <- dplyr::select(final_results, motif, rep, x1, x2, peak_reached2, freq)
 
-extract_pixel_borders <- function(landscape_data, res = 200) {
+extract_pixel_borders <- function(evol_outcome, res = 200) {
   # Fit SVM
-  landscape_data$peak_reached <- as.factor(landscape_data$peak_reached)
+  evol_outcome$peak_reached <- as.factor(evol_outcome$peak_reached)
   svm_model <- svm(
     peak_reached ~ x1 + x2,
-    data = landscape_data,
+    data = evol_outcome,
     kernel = "radial",
     cost = 10,
     gamma = 0.5,
     cross = 10
   )
   print(svm_model$tot.accuracy)
-  pred <- predict(svm_model, landscape_data)
-  print(mean(pred == landscape_data$peak_reached))
+  pred <- predict(svm_model, evol_outcome)
+  print(mean(pred == evol_outcome$peak_reached))
   
   # Create high-res grid
-  x1_range <- seq(min(landscape_data$x1),
-                  max(landscape_data$x1),
+  x1_range <- seq(min(evol_outcome$x1),
+                  max(evol_outcome$x1),
                   length.out = res)
-  x2_range <- seq(min(landscape_data$x2),
-                  max(landscape_data$x2),
+  x2_range <- seq(min(evol_outcome$x2),
+                  max(evol_outcome$x2),
                   length.out = res)
   grid_points <- expand.grid(x1 = x1_range, x2 = x2_range)
   
@@ -488,12 +486,12 @@ extract_pixel_borders <- function(landscape_data, res = 200) {
 
 # List to store results
 all_borders_list <- list()
-landscape_ids <- unique(data$motif) 
+motif_ids <- unique(data$motif) 
 landscape_freqs <- unique(data$freq) 
 
-for (id in landscape_ids) {
+for (id in motif_ids) {
   for (fr in landscape_freqs) {
-    message("Processing Landscape: ", id)
+    message("Processing Motif: ", id)
     
     # Subset and run function
     sub_data <- data[data$motif == id & data$freq == fr, ]
@@ -513,7 +511,6 @@ border_df <- dplyr::bind_rows(unlist(all_borders_list, recursive = FALSE))
 
 ggplot(noise_df_all, aes(x = x, y = y)) +
   
-  # --- Background: Perlin noise (continuous fill)
   geom_raster(aes(fill = (z + 1) / 2)) +
   scale_fill_viridis(name = "Fitness",
                      option = "viridis",
@@ -541,7 +538,7 @@ ggplot(noise_df_all, aes(x = x, y = y)) +
   ) +
   
   geom_point(
-    data = filter(processed_results, motif %in% c(1, 2)),
+    data = filter(prop_results, motif %in% c(1, 2)),
     aes(x = x1, y = x2, color = n),
     size = 0.2,
     inherit.aes = FALSE
@@ -582,32 +579,135 @@ ggplot(noise_df_all, aes(x = x, y = y)) +
 ggsave("fig3.png", height = 8, width = 13)
 
 
-###
-# Supplementary figures: trace out analytical separatrices
+### Supplementary figures: trace out analytical separatrices
+
+### Jacobians
+
+J1 <- function(x1, x2, g = 1, th = 5) {
+  a1 <- g * x1
+  a2 <- (g * x2 * (th + x1)) / (x1)
+  
+  return(matrix(c(1 / g, a2 * th / (g * (
+    a1 + th
+  )^2), 0, a1 / (g * (
+    th + a1
+  ))), nrow = 2))
+}
+
+J2 <- function(x1, x2, g = 1, th = 5) {
+  a1 <- g * x1
+  a2 <- (g * x2) / (1 - (x1 / (th + x1)))
+  
+  x1 <- a1 / g
+  x2 <- (a2 * (1 - ((a1 / g) / (th + ((a1) / (g)
+  ))))) / (g)
+  
+  
+  return(matrix(c(1 / g, -a2 * th / (a1 + g * th)^2, 0, (1 - ((a1 / g) /
+                                                                (th + ((a1) / (g)))
+  )) / (g)), nrow = 2))
+}
+
+J3 <- function(x1, x2, g = 1, th = 5) {
+  a1 <- (g * x1) / (1 - ((x2) / (th + x2)))
+  a2 <- (g * x2 * (th + x1)) / (x1)
+  
+  return(matrix(c((th * (a1 + 2 * a2 + g * th + sqrt(
+    4 * a1 * a2 + (a1 + g * th)^2
+  ))) / (2 * (a2 + g * th) * sqrt(4 * a1 * a2 + (a1 + g * th)^2)),
+  ((a1 + 2 * a2 + g * th) / sqrt(4 * a1 * a2 + (a1 + g * th)^2) -
+     1) / (2 * g),-(4 * a1^2 * th) / (sqrt(4 * a1 * a2 + (a1 + g * th)^2) * (-a1 +
+                                                                               g * th + sqrt(
+                                                                                 4 * a1 * a2 + (a1 + g * th)^2
+                                                                               ))^2),
+  a1 / (g * sqrt(4 * a1 * a2 + (a1 + g * th)^2))
+  ), nrow = 2))
+}
+
+J4 <- function(x1, x2, g = 1, th = 5) {
+  a1 <- (g * x1 * (th + x2)) / (th)
+  a2 <- (g * x2 * (th + x1)) / (th)
+  
+  return(matrix(c(
+    (1 + (a1 - a2 + g * th) / (sqrt(
+      4 * a1 * g * th + (-a1 + a2 + g * th)^2
+    ))) / (2 * g),
+    (-1 + (a1 - a2 + g * th) / (sqrt(
+      4 * a1 * g * th + (-a1 + a2 + g * th)^2
+    ))) / (2 * g),
+    (-1 + (-a1 + a2 + g * th) / (sqrt(
+      4 * a1 * g * th + (-a1 + a2 + g * th)^2
+    ))) / (2 * g),
+    (1 + (-a1 + a2 + g * th) / (sqrt(
+      4 * a1 * g * th + (-a1 + a2 + g * th)^2
+    ))) / (2 * g)
+  ), nrow = 2))
+}
+
+J5 <- function(x1, x2, g = 1, th = 5) {
+  a1 <- (g * x1 * (th + x2)) / (x2)
+  a2 <- (g * x2 * (th + x1)) / (x1)
+  
+  return(matrix(c(
+    a2 / (g * (a2 + th)), (th * (a2 + th)) / (g * (a1 + th)^2), (th * (a1 + th)) /
+      (g * (a2 + th)^2), a1 / (g * (a1 + th))
+  ), nrow = 2))
+}
+
+J6 <- function(x1, x2, g = 1, th = 5) {
+  a1 <- x1 * g
+  a2 <- x2 * g
+  
+  return(matrix(c(1 / g, 0, 0, 1 / g), nrow = 2))
+}
+
+J_matrix <- list(
+  J1  = J1,
+  J2  = J2,
+  J3  = J3,
+  J4  = J4,
+  J5  = J5,
+  J6  = J6
+)
 
 
-# Trace manifolds on a landscape 
+# Trace stable manifolds of saddle points on a landscape
 determine_manifolds <- function(j) {
-  Sigma <- matrix(c(5, 0, 0, 5), nrow = 2)
+  
+  # Define the metric tensor
+  
+  # Covariance-like scaling matrix
+  Sigma <- diag(5, 2)
+  
+  # 1. Select the Jacobian associated with motif j
   J_fun <- J_matrix[[j]]
   
-  
+  # Construct the position-dependent metric tensor:
+  # G(x,y) = J(x,y) Sigma J(x,y)^T
   G_fun <- function(x, y) {
-    J_fun(x, y, th = 5) %*% Sigma %*% t(J_fun(x, y, th = 5))
+    J <- J_fun(x, y, th = 5)
+    J %*% Sigma %*% t(J)
   }
   
   
-  # Bilinear Interpolation
+  # 2. Interpolation of landscape derivatives
+  # Bilinear interpolation of a matrix-valued grid
+  # at an arbitrary continuous position (x,y).
   bilinear_interp <- function(x, y, mat) {
-    # Normalize to grid indices
-    ix <- (x - domain_min) / (domain_max - domain_min) * (length(x_coords) - 1) + 1
-    iy <- (y - domain_min) / (domain_max - domain_min) * (length(y_coords) - 1) + 1
     
-    # Clamp indices to be within the valid grid range
+    # Convert spatial coordinates into fractional grid indices
+    ix <- (x - domain_min) /
+      (domain_max - domain_min) * (length(x_coords) - 1) + 1
+    
+    iy <- (y - domain_min) /
+      (domain_max - domain_min) * (length(y_coords) - 1) + 1
+    
+    # Identify the lower-left grid cell.
+    # Clamp indices to ensure valid matrix indexing.
     i1 <- pmax(pmin(floor(ix), res - 1), 1)
     j1 <- pmax(pmin(floor(iy), res - 1), 1)
     
-    # Prevent i2 and j2 from exceeding res by checking if i1 and j1 are at max index
+    # Identify the neighboring grid points
     i2 <- pmin(i1 + 1, res - 1)
     j2 <- pmin(j1 + 1, res - 1)
     
@@ -615,198 +715,329 @@ determine_manifolds <- function(j) {
     wx <- ix - i1
     wy <- iy - j1
     
-    # Safely index the matrix using the clamped indices
-    #print(c(i1, j1, i2, j2))
+    # Extract function values at the four cell corners
     f11 <- mat[cbind(i1, j1)]
     f21 <- mat[cbind(i2, j1)]
     f12 <- mat[cbind(i1, j2)]
     f22 <- mat[cbind(i2, j2)]
     
-    # Return interpolated value
-    return((1 - wx) * (1 - wy) * f11 +
-             wx * (1 - wy) * f21 +
-             (1 - wx) * wy * f12 +
-             wx * wy * f22)
-  }
-  interp_grad <- function(x, y) {
-    c(bilinear_interp(x, y, grad_x),
-      bilinear_interp(x, y, grad_y))
+    # Bilinear interpolation
+    (1 - wx) * (1 - wy) * f11 +
+      wx * (1 - wy) * f21 +
+      (1 - wx) * wy * f12 +
+      wx * wy * f22
   }
   
+  # Interpolate the gradient vector of the landscape
+  interp_grad <- function(x, y) {
+    c(
+      bilinear_interp(x, y, grad_x),
+      bilinear_interp(x, y, grad_y)
+    )
+  }
+  
+  # Interpolate and reconstruct the symmetric Hessian matrix
   interp_hessian <- function(x, y) {
+    
     hxx <- bilinear_interp(x, y, dxx)
     hyy <- bilinear_interp(x, y, dyy)
     hxy <- bilinear_interp(x, y, dxy)
-    matrix(c(hxx, hxy, hxy, hyy), 2)
+    
+    matrix(
+      c(hxx, hxy,
+        hxy, hyy),
+      nrow = 2,
+      ncol = 2
+    )
   }
   
   
-  # Newton Critical Point Finder
-  find_critical <- function(x0,
-                            y0,
+  # 3. Locate critical points using Newton's method
+  find_critical <- function(x0, y0,
                             max_iter = 50,
                             tol = 1e-6) {
-    x <- x0
-    y <- y0
     
-    for (i in 1:max_iter) {
-      g <- interp_grad(x, y)
-      if (sqrt(sum(g^2)) < tol)
-        break
+    # Initialize the Newton iteration
+    z <- c(x0, y0)
+    
+    for (i in seq_len(max_iter)) {
       
-      H <- interp_hessian(x, y)
-      det_H <- det(H)
+      # Evaluate the gradient at the current position
+      g <- interp_grad(z[1], z[2])
       
-      if (abs(det_H) < 1e-6) {
-        # Skip poorly conditioned Hessians (potential saddle failures)
+      # Stop if the gradient is sufficiently close to zero
+      if (sqrt(sum(g^2)) < tol) {
+        return(z)
+      }
+      
+      # Evaluate the Hessian
+      H <- interp_hessian(z[1], z[2])
+      
+      # Reject singular or nearly singular Hessians
+      if (!all(is.finite(H)) || abs(det(H)) < 1e-6) {
         return(NULL)
       }
       
+      # Newton update: z_new = z - H^(-1) gradient
       step <- tryCatch(
         solve(H, g),
-        error = function(e)
-          return(NULL)
+        error = function(e) NULL
       )
-      if (is.null(step))
-        return(NULL)
       
-      # Update the positions
-      x <- x - step[1]
-      y <- y - step[2]
-      
-      # Prevent going out of bounds
-      if (x < domain_min ||
-          x > domain_max || y < domain_min || y > domain_max)
+      if (is.null(step) || any(!is.finite(step))) {
         return(NULL)
+      }
+      
+      z <- z - step
+      
+      # Reject solutions outside the landscape domain
+      if (any(z < domain_min | z > domain_max)) {
+        return(NULL)
+      }
     }
     
-    return(c(x, y))
+    # Return the final estimate after max_iter iterations
+    # (it may not necessarily satisfy the convergence tolerance)
+    z
   }
-  # Seed random initial guesses
-  set.seed(1)
-  seed_spacing <- 0.5   # adjust
+  
+  
+  # 4. Generate initial guesses and identify critical points
+  # Create a regular grid of initial guesses
+  seed_spacing <- 0.5
+  
   seed_x <- seq(domain_min, domain_max, by = seed_spacing)
   seed_y <- seq(domain_min, domain_max, by = seed_spacing)
   
   seed_grid <- expand.grid(seed_x, seed_y)
   
-  candidates <- lapply(1:nrow(seed_grid), function(i) {
-    find_critical(seed_grid[i, 1], seed_grid[i, 2])
+  # Apply Newton's method from each initial guess
+  candidates <- lapply(seq_len(nrow(seed_grid)), function(i) {
+    
+    find_critical(
+      seed_grid[i, 1],
+      seed_grid[i, 2]
+    )
   })
   
+  # Combine successful solutions into a matrix
+  candidates <- Filter(Negate(is.null), candidates)
+  
+  if (length(candidates) == 0) {
+    return(data.frame())
+  }
+  
   crit_pts <- unique(do.call(rbind, candidates))
-  crit_pts <- crit_pts[complete.cases(crit_pts), ]
+  
+  # Remove any non-finite solutions
+  crit_pts <- crit_pts[
+    apply(crit_pts, 1, function(x) all(is.finite(x))),
+    ,
+    drop = FALSE
+  ]
   
   
-  # Classify critical points
+  # 5. Classify critical points
   classify_point <- function(pt) {
+    
+    # Evaluate Hessian at the critical point
     H <- interp_hessian(pt[1], pt[2])
+    
+    # Small diagonal regularization for numerical stability
     H <- H + 1e-8 * diag(2)
     
-    if (any(!is.finite(H)))
-      return(NA)
+    if (any(!is.finite(H))) {
+      return(NA_integer_)
+    }
     
+    # Construct the linearized system matrix
     Gmat <- G_fun(pt[1], pt[2])
-    J <- Gmat %*% H
+    A <- Gmat %*% H
     
-    if (any(!is.finite(J)))
-      return(NA)
+    if (any(!is.finite(A))) {
+      return(NA_integer_)
+    }
     
+    # Compute eigenvalues of the linearized system
     eig <- tryCatch(
-      eigen(J),
-      error = function(e)
-        return(NA)
+      eigen(A),
+      error = function(e) NULL
     )
-    if (is.na(eig)[1])
-      return(NA)
     
+    if (is.null(eig)) {
+      return(NA_integer_)
+    }
+    
+    # Count eigenvalues with positive real parts.
+    # In a two-dimensional system:
+    #   0 positive eigenvalues -> stable critical point
+    #   1 positive eigenvalue  -> saddle point
+    #   2 positive eigenvalues -> unstable critical point
     sum(Re(eig$values) > 0)
   }
   
+  # Classify all detected critical points
   types <- apply(crit_pts, 1, classify_point)
+  
+  # Retain saddle points (one stable and one unstable direction)
   saddles <- crit_pts[types == 1, , drop = FALSE]
   
   cat("Number of saddles detected:", nrow(saddles), "\n")
   
-  # Flow Field + RK4 Integrator
+  if (nrow(saddles) == 0) {
+    return(data.frame())
+  }
+  
+  # 6. Define the normalized flow field
   flow_field_unit <- function(z, eps = 1e-10) {
+    
+    # Evaluate the landscape gradient
     g <- interp_grad(z[1], z[2])
+    
+    # Evaluate the metric tensor
     Gmat <- G_fun(z[1], z[2])
+    
+    # Compute the metric-weighted gradient
     v <- as.numeric(Gmat %*% g)
     
+    # Normalize the vector field to obtain unit-speed flow
     norm_v <- sqrt(sum(v^2))
+    
     v / (norm_v + eps)
   }
   
+  
+  # 7. Numerical integration using fourth-order Runge-Kutta
   rk4_step_unit <- function(z, ds) {
-    k1 <- flow_field_unit(z)
-    k2 <- flow_field_unit(z + 0.5 * ds * k1)
-    k3 <- flow_field_unit(z + 0.5 * ds * k2)
-    k4 <- flow_field_unit(z + ds * k3)
     
+    # Compute the four Runge-Kutta increments
+    k1 <- flow_field_unit(z)
+    
+    k2 <- flow_field_unit(
+      z + 0.5 * ds * k1
+    )
+    
+    k3 <- flow_field_unit(
+      z + 0.5 * ds * k2
+    )
+    
+    k4 <- flow_field_unit(
+      z + ds * k3
+    )
+    
+    # Update the position using the RK4 weighted average
     z + ds * (k1 + 2 * k2 + 2 * k3 + k4) / 6
   }
   
   
-  trace_branch <- function(z0,
-                           dir,
+  # 8. Trace one branch of a stable manifold
+  trace_branch <- function(z0, dir,
                            ds = 0.01,
                            max_steps = 4000) {
-    z <- z0 + 1e-6 * dir
-    path <- matrix(NA, max_steps, 2)
     
-    for (i in 1:max_steps) {
+    # Slightly perturb the initial condition away from the saddle
+    z <- z0 + 1e-6 * dir
+    
+    # Preallocate storage for the trajectory
+    path <- matrix(NA_real_, nrow = max_steps, ncol = 2)
+    
+    for (i in seq_len(max_steps)) {
+      
+      # Store the current position
       path[i, ] <- z
+      
+      # Advance one integration step
       z <- rk4_step_unit(z, ds)
       
-      if (any(z < domain_min | z > domain_max))
+      # Stop if the trajectory leaves the landscape domain
+      if (any(z < domain_min | z > domain_max)) {
         break
+      }
     }
     
-    na.omit(path)
+    # Return only the successfully computed trajectory points
+    path <- path[complete.cases(path), , drop = FALSE]
+    
+    path
   }
   
-  
-  # Compute stable manifolds and store in dataframe
+  # 9. Compute stable manifolds of all saddle points
+  # Store the traced branches in a list of data frames
   manifold_df_list <- list()
+  
+  # Unique identifier for each traced branch
   row_counter <- 1
   
-  for (i in 1:nrow(saddles)) {
+  for (i in seq_len(nrow(saddles))) {
+    
+    # Current saddle point
     z <- saddles[i, ]
+    
+    # Evaluate the Hessian and metric at the saddle
     H <- interp_hessian(z[1], z[2])
     Gmat <- G_fun(z[1], z[2])
-    J <- Gmat %*% H
     
+    # Linearized system around the saddle
+    A <- Gmat %*% H
     
-    if (any(!is.finite(J)))
+    if (any(!is.finite(A))) {
       next
+    }
     
+    # Compute the eigendecomposition
     eig <- tryCatch(
-      eigen(J),
-      error = function(e)
-        NULL
+      eigen(A),
+      error = function(e) NULL
     )
     
-    if (is.null(eig))
+    if (is.null(eig)) {
       next
+    }
     
+    # Extract real parts of eigenvalues and eigenvectors
     vals <- Re(eig$values)
     vecs <- Re(eig$vectors)
     
+    # Identify the stable eigendirection (negative eigenvalue)
     stable_idx <- which(vals < 0)
-    if (length(stable_idx) != 1)
-      next
     
+    # A two-dimensional saddle should have exactly one
+    # stable eigendirection
+    if (length(stable_idx) != 1) {
+      next
+    }
+    
+    # Normalize the stable eigenvector
     stable_vec <- vecs[, stable_idx]
     stable_vec <- stable_vec / sqrt(sum(stable_vec^2))
     
-    branch1 <- trace_branch(z, stable_vec, ds = -0.01)
-    branch2 <- trace_branch(z, -stable_vec, ds = -0.01)
     
+    # 10. Trace the two branches of the stable manifold
+    # Trace in both directions along the stable eigenvector.
+    # Negative ds reverses the flow direction, allowing the
+    # stable manifold to be traced away from the saddle.
+    branch1 <- trace_branch(
+      z,
+      stable_vec,
+      ds = -0.01
+    )
+    
+    branch2 <- trace_branch(
+      z,
+      -stable_vec,
+      ds = -0.01
+    )
+    
+    
+    # 11. Store manifold coordinates and metadata
     for (b in list(branch1, branch2)) {
-      if (is.null(b) || nrow(b) == 0)
-        next
       
+      # Skip empty trajectories
+      if (is.null(b) || nrow(b) == 0) {
+        next
+      }
+      
+      # Convert trajectory coordinates into a data frame
       df_branch <- data.frame(
         x = b[, 1],
         y = b[, 2],
@@ -816,26 +1047,35 @@ determine_manifolds <- function(j) {
         step = seq_len(nrow(b))
       )
       
+      # Append the branch to the results list
       manifold_df_list[[length(manifold_df_list) + 1]] <- df_branch
+      
+      # Increment branch identifier
       row_counter <- row_counter + 1
     }
   }
+  
+  # 12. Combine all manifold branches into one data frame
+  if (length(manifold_df_list) == 0) {
+    return(data.frame())
+  }
+  
   motif_df <- do.call(rbind, manifold_df_list)
-  motif_df
+  
+  return(motif_df)
 }
 
 
 
-
-
+# domains over which separatrices are to be determines
 domain_min <- 0
 domain_max <- 12
 
 dx_target <- 0.01
 res <- ceiling((domain_max - domain_min) / dx_target)
 
-x_coords <- seq(0, 12, length.out = res)
-y_coords <- seq(0, 12, length.out = res)
+x_coords <- seq(domain_min, domain_max, length.out = res)
+y_coords <- seq(domain_min, domain_max, length.out = res)
 
 dx <- x_coords[2] - x_coords[1]
 dy <- y_coords[2] - y_coords[1]
@@ -844,13 +1084,11 @@ dy <- y_coords[2] - y_coords[1]
 all_manifolds <- list()
 manifolds_df <- data.frame()
 
-for (fr in 1:2){
+for (fr in 1:length(freqs)){
   
-  # complex
   noise_matrix <- outer(x_coords, y_coords, function(x, y) {
     gen_perlin(x, y, frequency = freqs[fr], seed = seeds[fr])
   })
-  
   
   # Gradient (central difference)
   grad_x <- rbind(
@@ -877,10 +1115,10 @@ for (fr in 1:2){
   dxy <- (rbind(grad_y[3:res, ], grad_y[res, ]) -
             rbind(grad_y[1, ], grad_y[1:(res - 2), ])) / (2 * dx)
   
-  
+  # Parallel-threaded over motifs
   plan(multisession)
   
-  all_manifolds <- future_lapply(1:6, function(j)
+  all_manifolds <- future_lapply(1:length(motifsPtoG), function(j)
     determine_manifolds(j), future.seed = TRUE)
   
   manifolds_df_temp <- do.call(rbind, all_manifolds)
@@ -890,7 +1128,7 @@ for (fr in 1:2){
 }
 
 
-restricted_df <- subset(manifolds_df, x >= 2 & x <= 10 &
+filtered_manifolds_df <- subset(manifolds_df, x >= 2 & x <= 10 &
                           y >= 2 & y <= 10)
 
 freq_plotted <- 0.1
@@ -930,7 +1168,7 @@ ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
   
   new_scale_fill() +
   geom_point(
-    data = filter(processed_results, freq == freq_plotted),
+    data = filter(prop_results, freq == freq_plotted),
     aes(x = x1, y = x2, color = n),
     size = 0.2,
     inherit.aes = FALSE
@@ -938,7 +1176,7 @@ ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
   scale_colour_gradient(low = "white", high = "black") +
   geom_tile(data = filter(border_df, freq == freq_plotted), aes(x = x1, y = x2), fill = "white") +
   geom_path(
-    data = filter(restricted_df, freq == freq_plotted),
+    data = filter(filtered_manifolds_df, freq == freq_plotted),
     aes(x, y, group = branch_id),
     color = "black",
     linewidth = 0.2
@@ -998,7 +1236,7 @@ ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
   
   new_scale_fill() +
   geom_point(
-    data = filter(processed_results, freq == freq_plotted),
+    data = filter(prop_results, freq == freq_plotted),
     aes(x = x1, y = x2, color = n),
     size = 0.2,
     inherit.aes = FALSE
@@ -1006,7 +1244,7 @@ ggplot(filter(noise_df_all, freq == freq_plotted), aes(x = x, y = y)) +
   scale_colour_gradient(low = "white", high = "black") +
   geom_tile(data = filter(border_df, freq == freq_plotted), aes(x = x1, y = x2), fill = "white") +
   geom_path(
-    data = filter(restricted_df, freq == freq_plotted),
+    data = filter(filtered_manifolds_df, freq == freq_plotted),
     aes(x, y, group = branch_id),
     color = "black",
     linewidth = 0.2

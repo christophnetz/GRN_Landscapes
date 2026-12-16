@@ -2,6 +2,10 @@
 ###   Script for Figure 1: Evolutionary simulations under linear Genotype-Phenotype maps   ###
 ##############################################################################################
 
+'# 
+We here simulate evolution under linear genotype phenotype maps for 
+single- and double peaked adaptive landscapes.
+'#
 
 library(tidyverse)
 library(deSolve)
@@ -51,7 +55,6 @@ find_local_maxima <- function(z, x, y) {
     y   = y[idx[, 2]],
     value = z[idx]
   )
-  
 }
 
 
@@ -112,7 +115,6 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
                      prob = (fitness[(pop_size / 2):pop_size] - min(fitness) + 0.001)
     )
     
-    
     parents <- cbind(m_inds, f_inds)
     
     # Create new population
@@ -137,15 +139,12 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
     # Calculate phenotypes
     phenotypes <- P %*% t(G_matrices[, , m])
     
-    trait1 <- phenotypes[, 1]
-    trait2 <- phenotypes[, 2]
-    
     # Determine fitness
     fitness <- ((
-      gen_perlin(trait1, trait2, frequency = my_freq, seed = my_seed) + 1
+      gen_perlin(phenotypes[, 1], phenotypes[, 2], frequency = my_freq, seed = my_seed) + 1
     ) / 2)
     
-    
+    # Check if equilibrium has been reached
     if (g %% 10 == 0) {
       df <- as.data.frame(phenotypes)
       names(df) <- c("x1", "x2")
@@ -173,10 +172,10 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
             
           )
         )
-        
         break
       }
     }
+    # Generate output at the end of the simulation
     if (g == G) {
       df <- as.data.frame(phenotypes)
       names(df) <- c("x1", "x2")
@@ -192,14 +191,12 @@ run_rep <- function(rep_id, m, x1, x2, my_freq, my_seed, maxima_) {
           time    = g,
           mean_X1 = mean(df$x1),
           mean_X2 = mean(df$x2)
-          
         )
       )
     }
   }
   results
 }
-
 
 
 # Simulation screen
@@ -213,7 +210,6 @@ targets2 <- rep(seq(0, 6, length.out = 31), 31)
 # Perlin noise parameters
 my_freq <- 0.15
 my_seed <- 678
-
 res <- 500
 
 x_coords <- seq(-1, 15, length.out = res)
@@ -222,6 +218,7 @@ adaptive_landscape <- outer(x_coords, y_coords, function(x, y) {
   gen_perlin(x, y, frequency = my_freq, seed = my_seed)
 })
 
+# Find local maxima, filter out borders
 maxima <- find_local_maxima(adaptive_landscape, x_coords, y_coords)
 maxima <- dplyr::filter(maxima, row > 1, row < 500, col > 1, col < 500)
 
@@ -239,7 +236,7 @@ maxima_ <- data.frame(
 plan(multisession)
 options(future.rng.onMisuse = "error")
 
-for (m in 1:3) {
+for (m in 1:length(G_matrices[1,1,])) {
   print(paste0("motif: ", m))
   
   for (repl_ in 1:nr_replicates) {
@@ -254,12 +251,9 @@ for (m in 1:3) {
   }
 }
 
-Sys.time()
-
-
 final_results <- do.call(rbind, all_results)
 
-# Convert matrix to data frame
+# Convert adaptive landscape matrix to data frame
 AL_df <- expand.grid(x = x_coords, y = y_coords)
 AL_df$z <- as.vector(adaptive_landscape)
 
@@ -290,24 +284,24 @@ final_results %>% mutate(distance = sqrt((mean_X1 - x1_final)^2 + (mean_X2 - x2_
 
 
 # Determine frequency of most common outcome
-processed_results <- final_results %>%
+prop_results <- final_results %>%
   dplyr::count(motif, x1, x2, peak_reached2) %>%
   group_by(motif, x1, x2) %>%
   slice_max(n, n = 1, with_ties = FALSE) %>%
   ungroup()
 
-processed_results$n <- processed_results$n / nr_replicates
+prop_results$n <- prop_results$n / nr_replicates
 
 
 ### SVM border inference
 data <- dplyr::select(final_results, motif, rep, x1, x2, peak_reached2)
 
-extract_pixel_borders <- function(landscape_data, res = 200) {
+extract_pixel_borders <- function(evol_outcomes, res = 200) {
   # Fit SVM
-  landscape_data$peak_reached <- as.factor(landscape_data$peak_reached)
+  evol_outcomes$peak_reached <- as.factor(evol_outcomes$peak_reached)
   svm_model <- svm(
     peak_reached ~ x1 + x2,
-    data = landscape_data,
+    data = evol_outcomes,
     kernel = "radial",
     cost = 10,
     gamma = 0.5,
@@ -317,11 +311,11 @@ extract_pixel_borders <- function(landscape_data, res = 200) {
   print(svm_model$tot.accuracy)
   
   # Create high-res grid
-  x1_range <- seq(min(landscape_data$x1),
-                  max(landscape_data$x1),
+  x1_range <- seq(min(evol_outcomes$x1),
+                  max(evol_outcomes$x1),
                   length.out = res)
-  x2_range <- seq(min(landscape_data$x2),
-                  max(landscape_data$x2),
+  x2_range <- seq(min(evol_outcomes$x2),
+                  max(evol_outcomes$x2),
                   length.out = res)
   grid_points <- expand.grid(x1 = x1_range, x2 = x2_range)
   
@@ -352,10 +346,10 @@ extract_pixel_borders <- function(landscape_data, res = 200) {
 
 # List to store results
 all_borders_list <- list()
-landscape_ids <- unique(data$motif) # Ensure this column exists
+motif_ids <- unique(data$motif) # Ensure this column exists
 
-for (id in landscape_ids) {
-  message("Processing Landscape: ", id)
+for (id in motif_ids) {
+  message("Processing Motif: ", id)
   
   # Subset and run function
   sub_data <- data[data$motif == id, ]
@@ -408,7 +402,7 @@ plot_motif <- function(motif_id) {
     new_scale_fill() +
     
     geom_point(
-      data = dplyr::filter(processed_results, motif == motif_id),
+      data = dplyr::filter(prop_results, motif == motif_id),
       aes(x = x1, y = x2, color = n),
       size = 0.2,
       inherit.aes = FALSE
@@ -467,7 +461,7 @@ mut_rate <- 0.05 # Mutation rate
 mut_dist <- 0.05 # Mutations standard deviation
 
 # Simulation function with time series output
-run_rep_trajectories <- function(rep_id, m, x1, x2, my_freq, my_seed) {
+run_rep_trajectories <- function(rep_id, m, x1, x2) {
   
   # Determine genotype from phenotypic origin, evenly split across two alleles per locus
   genotype <- rep(c(x1, x2) %*% solve(t(G_matrices[, , m])), each = 2) / 2
@@ -530,13 +524,10 @@ run_rep_trajectories <- function(rep_id, m, x1, x2, my_freq, my_seed) {
     # Calculate phenotypes
     phenotypes <- P %*% t(G_matrices[, , m])
     
-    trait1 <- phenotypes[, 1]
-    trait2 <- phenotypes[, 2]
-    
     # Determine fitness
-    fitness <- exp(-((trait1 - 5.5)^2 + (trait2 - 5.5)^2) / (2 * 3^2))
+    fitness <- exp(-((phenotypes[, 1] - 5.5)^2 + (phenotypes[, 2] - 5.5)^2) / (2 * 3^2))
     
-    #Store output data
+    #Write out data
     if (g %% 10 == 0) {
       output_data <- as.data.frame(phenotypes)
       names(output_data) <- c("x1", "x2")
@@ -572,8 +563,30 @@ k <- 1
 targets1 <- c(1, 10, 5.5, 10)
 targets2 <- c(5.5, 1, 10, 10)
 
-res <- 500
 
+plan(multisession)
+options(future.rng.onMisuse = "error")
+
+# Parallel-threaded loop
+for (m in 1:3) {
+  print(paste0("motif: ", m))
+  
+  df_list <- future_lapply(seq_along(targets1), function(i_)
+    run_rep_trajectories(repl_, m, targets1[i_], targets2[i_]), future.seed = TRUE)
+  results_ <- do.call(rbind, df_list)
+  
+  all_results[[k]] <- results_
+  k <- k + 1
+  
+}
+
+
+trajectories <- do.call(rbind, all_results)
+
+
+
+# Adaptive landscape
+res <- 500
 x_coords <- seq(0, 15, length.out = res)
 y_coords <- seq(0, 15, length.out = res)
 
@@ -582,31 +595,10 @@ adaptive_landscape <- outer(x_coords, y_coords, function(x, y) {
   exp(-((x - 5.5)^2 + (y - 5.5)^2) / (2 * 3^2))
 })
 
+# Find local maxima
 maxima <- find_local_maxima(adaptive_landscape, x_coords, y_coords)
 
-
-
-plan(multisession)   # works on Windows/Mac/Linux
-options(future.rng.onMisuse = "error")
-
-# Parallel-threaded loop
-for (m in 1:3) {
-  print(paste0("motif: ", m))
-  
-  df_list <- future_lapply(seq_along(targets1), function(i_)
-    run_rep_trajectories(repl_, m, targets1[i_], targets2[i_], my_freq, my_seed), future.seed = TRUE)
-  results_ <- do.call(rbind, df_list)
-  
-  all_results[[k]] <- results_
-  k <- k + 1
-  
-}
-
-Sys.time()
-
-
-trajectories <- do.call(rbind, all_results)
-
+# Convert adaptive landscape matrix to data frame
 AL_df2 <- expand.grid(x = x_coords, y = y_coords)
 AL_df2$z <- as.vector(adaptive_landscape)
 
@@ -645,14 +637,11 @@ plot1 <- ggplot(AL_df2, aes(x = x, y = y)) +
     x = expression("Phenotype" ~ x[1]),
     y = expression("Phenotype" ~ x[2])
   )
-plot1
-
 
 
 ### Combine plots
 # Extract legend
 legend <- get_legend(motif_plots$motif1 + theme(legend.position = "right"))
-
 
 plot1 <- plot1 + guides(fill = "none")
 
@@ -664,8 +653,6 @@ grid <- plot_grid(
   ncol = 2,
   labels = c("A", "B", "C", "D")
 )
-
-grid
 
 # Add legend on side
 final <- plot_grid(grid, legend, ncol = 2, rel_widths = c(1, 0.09))

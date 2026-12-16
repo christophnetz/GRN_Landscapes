@@ -2,6 +2,11 @@
 ###   Script for Figure 2: M-matrices and Sensitivity vectors   ###
 ###################################################################
 
+'# 
+We here calculate M-matrices across phenotype space for the 6 
+gene regulatory motifs.
+'#
+
 library(tidyr)
 library(purrr)
 library(ggplot2)

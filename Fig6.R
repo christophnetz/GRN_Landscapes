@@ -2,6 +2,18 @@
 ###   Script for Figure 6: Populations with similar M-matrices diverge to different optima   ###
 ################################################################################################
 
+'# 
+We here show how the change in the genotype-phenotype map during evolution 
+ can lead populations to diverge to different optima, even if the M-matrices
+ at the origin are nearly identical. For this purpose, we initialize two populations 
+ with motifs 1 and and 5 at the top left of phenotype space. 
+ Because we want evolution to span a considerable range of phenotype space 
+ over which the M-matrix can change, and still want adjacent local optima that 
+ allow for evolutionary divergence, we create an adaptive landscape that 
+ combines two layers of perlin noise. Along the trajectory, we calculate G-matrices using 
+ parent-offspring regression
+'#
+
 library(tidyverse)
 library(deSolve)
 library(Rlab)
@@ -237,10 +249,10 @@ find_local_maxima <- function(z, x, y) {
 
 
 ### Simulation parameters
-pop_size = 10000
-G <- 2000 
-mut_rate <- 0.05 
-mut_dist <- 0.05  
+pop_size = 10000  # Population size, increased from default for more stable G-matrices
+G <- 2000         # Number of generations
+mut_rate <- 0.05  # Mutation rate
+mut_dist <- 0.05  # Mutations standard deviation
 
 Sigma <- mut_rate * matrix(c(2 * mut_dist, 0, 0, 2 * mut_dist), nrow = 2)
 
@@ -273,7 +285,7 @@ results2 <- data.frame(
 
 
 
-### Fitness function
+### Fitness function 
 fitness_fun <- function(a, b, beta = 100) {
   ea <- exp(beta * a)
   eb <- exp(beta * b)
@@ -282,19 +294,23 @@ fitness_fun <- function(a, b, beta = 100) {
 }
 
 
-
+# Loop over gene regulatory motifs
 for (m in motifs) {
   print(m)
   
   for (rep in 1:replicates) {
     print(rep)
     
+    # Determine genotype from phenotypic origin, evenly split across two alleles per locus
     genotype <- rep(motifsPtoG[[m]](1, 4), each = 2) / 2
     
+    #Initialize population of diploid individuals, phenotypes
     pop <- matrix(rep(genotype, pop_size),
                   nrow = pop_size,
                   byrow = TRUE)
     phenotypes <- replicate(pop_size, c(1, 4), simplify = FALSE)
+    
+    # Read out initial fitness from adaptive landscape
     fitness <-   rep(fitness_fun(((
       gen_perlin(
         x = 1 - 0,
@@ -312,9 +328,9 @@ for (m in motifs) {
     ) / 2)^2), pop_size)
     
     
-    # generation loop
+    # Generation loop
     for (g in 1:G) {
-      #sample parents in a weighted lottery
+      # Sample parents in a weighted lottery, first half of the population is male, second half is female
       m_inds <- sample(
         1:(pop_size / 2),
         size = pop_size,
@@ -334,24 +350,23 @@ for (m in motifs) {
       pop <- cbind(pop[cbind(parents[, 1], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(1:2, nrow(pop), TRUE))], pop[cbind(parents[, 1], sample(3:4, nrow(pop), TRUE))], pop[cbind(parents[, 2], sample(3:4, nrow(pop), TRUE))])
       
       # Mutation
-      mutations <- rbern(pop_size * 4, mut_rate / 2)
+      mutations <- rbern(pop_size * 4, mut_rate / 2) # Number of mutations across population
       mut_indices <- which(as.logical(mutations)) - 1
       
-      ind <- floor(mut_indices / 4) + 1
-      loc <- (mut_indices %% 4) + 1
-      pop[cbind(ind, loc)] <- pmax(0.0, pop[cbind(ind, loc)] + rnorm(length(ind), mean = 0, sd = mut_dist))
+      ind <- floor(mut_indices / 4) + 1 # Ind. that is targeted
+      loc <- (mut_indices %% 4) + 1     # Allele that is targeted
+      pop[cbind(ind, loc)] <- pmax(0.0, pop[cbind(ind, loc)] + rnorm(length(ind), mean = 0, sd = mut_dist)) #Add mutations
       
+      # Map regulatory parameters through GRN to phenotypes
       phenotypes <- Map(motifsGtoP[[m]], pop[, 1] + pop[, 2], pop[, 3] + pop[, 4])
       P <- do.call(rbind, phenotypes)
       
-      x1 <- P[, 1]
-      y1 <- P[, 2]
-      
+      # Determine fitness
       a <- ((gen_perlin(
-        x1 - 0, y1 + 1, frequency = 0.05, seed = 44
+        P[, 1] - 0, P[, 2] + 1, frequency = 0.05, seed = 44
       ) + 1) / 2)^2
       b <- ((gen_perlin(
-        x1 -1, y1 - 0, frequency = 0.05, seed = 44
+        P[, 1] -1, P[, 2] - 0, frequency = 0.05, seed = 44
       ) + 1) / 2)^2
       fitness <- fitness_fun(a, b)
       
@@ -366,8 +381,9 @@ for (m in motifs) {
         mean(output_data$x2)
       )
       
-      # random mating, no mutation sequence to calculate G
       if (g %% interval == 0) {
+        # Parent-offspring regression to determine G-matrix
+        # random mating, no mutation 
         #sample parents in a lottery
         m_inds <- sample(
           1:(pop_size / 2),
@@ -397,7 +413,6 @@ for (m in motifs) {
         
         B <- t(coef(fit)[-1, ])
         
-        
         P <- cov(mean_parent)
         G_m <- 2 * B %*% P
         
@@ -426,7 +441,7 @@ x_coords <- seq(0, 15, length.out = res)
 y_coords <- seq(0, 15, length.out = res)
 
 
-terrain <- fitness_fun(
+noise_matrix <- fitness_fun(
   ((outer(x_coords, y_coords, function(x, y) {
     gen_perlin(x - 0, y + 1.0, frequency = 0.05, seed = 44)
   }) + 1) / 2)^2, 
@@ -435,20 +450,16 @@ terrain <- fitness_fun(
   }) + 1) / 2)^2)
 
 noise_df <- expand.grid(x = x_coords, y = y_coords)
+noise_df$z <- as.vector(noise_matrix)
 
-noise_df$z <- as.vector(terrain)
-
-
-# Recreate matrix from data frame
-z_mat <- matrix(noise_df$z, nrow = res, ncol = res)
-maxima <- find_local_maxima(z_mat, x_coords, y_coords)
+maxima <- find_local_maxima(noise_matrix, x_coords, y_coords)
 
 dx <- diff(x_coords)[1]
 dy <- diff(y_coords)[1]
 
 # Gradient components
-dz_dx <- (z_mat[, c(2:res, res)] - z_mat[, c(1, 1:(res - 1))]) / (2 * dx)
-dz_dy <- (z_mat[c(2:res, res), ] - z_mat[c(1, 1:(res - 1)), ]) / (2 * dy)
+dz_dx <- (noise_matrix[, c(2:res, res)] - noise_matrix[, c(1, 1:(res - 1))]) / (2 * dx)
+dz_dy <- (noise_matrix[c(2:res, res), ] - noise_matrix[c(1, 1:(res - 1)), ]) / (2 * dy)
 
 
 coord_to_index <- function(x, y) {
@@ -720,7 +731,6 @@ p_C3 <- ggplot(matrix_results) +
 
 
 ### Combining plots
-
 g1 <- ggplotGrob(p_A)
 g2 <- ggplotGrob(p_B)
 
